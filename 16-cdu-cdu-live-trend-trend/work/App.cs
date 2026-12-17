@@ -9,12 +9,19 @@ using System.Threading.Tasks;
 using System.Globalization;
 class Surface:Panel{public Surface(){DoubleBuffered=true;ResizeRedraw=true;}}
 partial class Unit{
- public double d=100,p=3,u=110,f=25,q,h,t=25;
+ public double d=100,dr=100,p=3,u=110,f=25,q,h,t=25;
  public bool on=true;
- public void Calc(double r,double cold){
- double lo=0,hi=400,v=Valve(1);
- for(int j=0;j<32;j++){double x=(lo+hi)/2;if(x*(30*Math.Pow(100/d,5)+f+10*(1/Math.Max(.000001,v*v)-1))*x*x/1600>Power*0.7*3600)hi=x;else lo=x;}
- q=Power>0&&v>0?lo:0;double c=1.163*q;
+
+ public double PipeK{get{return 15*(Math.Pow(100/d,5)+Math.Pow(100/dr,5));}}
+ public double Flow(double common){
+ double lo=0,hi=400,v=Valve(1),power=Power*.7*3600;
+ if(power==0||v<=0)return 0;
+ double k=(PipeK+f+10*(1/Math.Max(.000001,v*v)-1))/1600;
+ for(int j=0;j<36;j++){double x=(lo+hi)/2;if(x*(common+k*x*x)>power)hi=x;else lo=x;}
+ return lo;
+ }
+ public void Calc(double r,double cold,double common){
+ q=Flow(common);double c=1.163*q;
  t=flowing?cold+(r-cold)*Math.Exp(-u*Valve(0)/c):r;h=c*(r-t);
  }
 }
@@ -35,12 +42,13 @@ partial class App:Form{
  static Color C(int v){return Color.FromArgb(255,Color.FromArgb(v));}
  Panel[] pages=new Panel[3]; Button[] tabs=new Button[3];
  Surface graph,trend;
- NumericUpDown num,rating,cold,diam,pump,ua,filter,port;
+ double headerS=300,headerR=300,commonLoss;
+ NumericUpDown backDia,mainS,mainR,num,rating,cold,diam,pump,ua,filter,port;
  ComboBox selected,devices;Button choose;
  ListBox points,remote,targets;
  Label status,percent,link;
  TextBox ip;
- CheckBox enabled,drive;
+ CheckBox enabled;
  TrackBar slider;
  Button pause,scan,read;
  Font F(float size,bool bold=false){return new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);}
@@ -55,11 +63,11 @@ partial class App:Form{
  ListBox List(Control p,int x,int y,int w,int h){
  var a=Put(p,new ListBox{BorderStyle=BorderStyle.None,IntegralHeight=false,HorizontalScrollbar=true,ItemHeight=26,DrawMode=DrawMode.OwnerDrawFixed},x,y,w,h);
  a.DrawItem+=(o,e)=>{if(e.Index<0)return;using(var br=new SolidBrush((e.State&DrawItemState.Selected)!=0?C(0x20536a):panel))e.Graphics.FillRectangle(br,e.Bounds);
- string s=a.Items[e.Index].ToString();using(var br=new SolidBrush(s.Contains("←")?mint:fg))e.Graphics.DrawString(ListLabel(a,s,e.Index),Font,br,e.Bounds.X+8,e.Bounds.Y+3);};
+ string s=a.Items[e.Index].ToString();using(var br=new SolidBrush(s.Contains("→")?orange:s.Contains("←")?mint:fg))e.Graphics.DrawString(ListLabel(a,s,e.Index),Font,br,e.Bounds.X+8,e.Bounds.Y+3);};
  return a;}
  string ListLabel(ListBox box,string s,int index){
  if(box==remote&&((PointRef)box.Items[index]).ep!=null)return s;
- if(box==targets&&index<all.Count&&maps.ContainsKey(all[index])&&maps[all[index]].ep!=null)return U(all[index])+"   ←   "+maps[all[index]];
+ if(box==targets&&index<all.Count&&maps.ContainsKey(all[index])&&maps[all[index]].ep!=null)return U(all[index])+Arrow(all[index])+maps[all[index]];
  return U(s);
  }
  void Drag(ListBox a,Func<int,string> get){
@@ -70,7 +78,7 @@ partial class App:Form{
  string S(int i){return sys[i]+"  "+(i==4?"kW":dims[i]);}
  List<string> all=new List<string>();
  void ChangeCount(){
- count=(int)num.Value;var before=all.ToArray();int old=selected.SelectedIndex;selected.Items.Clear();all.Clear();
+ StopSync();count=(int)num.Value;var before=all.ToArray();int old=selected.SelectedIndex;selected.Items.Clear();all.Clear();
  for(int j=0;j<5;j++)all.Add(S(j));
  for(int i=0;i<count;i++){selected.Items.Add("CDU "+(i+1).ToString("00"));all.AddRange(Signals(i,units[i].device).Keys);}
  foreach(var k in before.Except(all)){hist.Remove(k);hist.Remove(Ext(k));vals.Remove(k);}
@@ -82,19 +90,27 @@ partial class App:Form{
  string Ext(string k){return "BAC  "+k;}
  void RefreshLists(){
  targets.BeginUpdate();points.BeginUpdate();int top=targets.TopIndex;targets.Items.Clear();points.Items.Clear();
- foreach(string k in all){points.Items.Add(k);targets.Items.Add(k+(maps.ContainsKey(k)?"   ←   "+maps[k]:""));if(maps.ContainsKey(k))points.Items.Add(Ext(k));}
- targets.EndUpdate();points.EndUpdate();points.HorizontalExtent=425;targets.TopIndex=Math.Max(0,Math.Min(top,targets.Items.Count-1));targets.HorizontalExtent=900;remote.HorizontalExtent=650;
+ foreach(string k in all){points.Items.Add(k);targets.Items.Add(k+(maps.ContainsKey(k)?Arrow(k)+maps[k]:Command(k)?"   [R] ←":"   [W] →"));if(maps.ContainsKey(k))points.Items.Add(Ext(k));}
+ targets.EndUpdate();points.EndUpdate();points.HorizontalExtent=425;targets.TopIndex=Math.Max(0,Math.Min(top,targets.Items.Count-1));targets.HorizontalExtent=900;remote.HorizontalExtent=650;ModeButtons();
  link.Text="已配对  "+maps.Count+"   ·   选中右侧行查看读数";
  }
  void SelectUnit(){
  int i=selected.SelectedIndex;if(i<0)return;choose.Text="CDU "+(i+1).ToString("00")+"   ▾";editing=true;Unit a=units[i];SetBranch(a);enabled.Checked=a.on;editing=false;}
- void Apply(Unit a){a.d=Input(diam);a.p=Input(pump);a.u=Input(ua);a.f=Input(filter);a.on=enabled.Checked;}
+ void Apply(Unit a){a.d=Input(diam);a.dr=Input(backDia);a.p=Input(pump);a.u=Input(ua);a.f=Input(filter);a.on=enabled.Checked;}
  void Step(double dt){
- bool linked=drive.Checked&&live.ContainsKey(S(4))&&live[S(4)]>=0&&live[S(4)]<100000;slider.Enabled=!linked;percent.Text=linked?"BAC 输入":slider.Value+" %";room=inlet;load=full*slider.Value/100;
- if(linked)load=live[S(4)];
+ room=inlet;load=full*slider.Value/100;
+ ApplyCommands();
  total=heat=0;double power=0;
+ double kMain=8*(Math.Pow(300/headerS,5)+Math.Pow(300/headerR,5))/(400*400);
+ double lo=0,hi=count*400;
+ for(int j=0;j<30;j++){
+ double flow=(lo+hi)*.5,loss=kMain*flow*flow,sum=0;
+ for(int i=0;i<count;i++)sum+=units[i].Flow(loss);
+ if(sum>flow)lo=flow;else hi=flow;
+ }
+ commonLoss=kMain*lo*lo;
  for(int i=0;i<count;i++){
- var a=units[i];a.Calc(ret,room);total+=a.q;heat+=a.h;power+=a.Power;
+ var a=units[i];a.Calc(ret,room,commonLoss);total+=a.q;heat+=a.h;power+=a.Power;
  foreach(var kv in Signals(i,a.device))vals[kv.Key]=kv.Value;}
  sup=total>0?ret-heat/(1.163*total):ret;
  double[] sums={sup,ret,total,heat,load};for(int j=0;j<5;j++)vals[S(j)]=sums[j];
@@ -114,34 +130,38 @@ partial class App:Form{
  for(int i=0;i<3;i++){int n=i;pages[i]=Put(root,new Panel(),20,64,1160,680);pages[i].BackColor=bg;
  tabs[i]=B(root,148+i*122,11,117,new[]{"系统总览","Live Trend","BACnet 配对"}[i],()=>ShowPage(n));}
  B(root,514,11,118,"CDU 详情",()=>{if(page!=3)OpenDetail(selected.SelectedIndex);});DetailUI(root);language=B(root,643,11,87,"English",()=>Toggle(true));scale=B(root,736,11,121,"公制 → 英制",()=>Toggle(false));status=L(root,872,14,185,"");status.BackColor=bg;
- pause=B(root,1060,11,117,"暂停仿真",()=>{paused=!paused;pause.Text=paused?"继续仿真":"暂停仿真";});
+ pause=B(root,1060,11,117,"暂停仿真",()=>{paused=!paused;if(paused)StopSync();ModeButtons();pause.Text=paused?"继续仿真":"暂停仿真";});
  var m=pages[0];graph=Put(m,new Surface(),0,0,854,680);graph.BackColor=bg;graph.Paint+=(o,e)=>Draw(e.Graphics);
  var side=Put(m,new Panel(),872,0,288,680);
  L(side,18,13,160,"服务器负载").ForeColor=mint;percent=L(side,177,13,98,"60 %");percent.ForeColor=orange;
  slider=Put(side,new TrackBar{Maximum=100,TickFrequency=10,Value=60},13,48,260,45);
  slider.ValueChanged+=(o,e)=>percent.Text=slider.Value+" %";
- rating=N(side,18,100,"满载功率  kW",1,50000,3000);
- cold=N(side,18,142,"一次侧入口  °C",5,45,22,1);
+ rating=N(side,18,99,"满载功率  kW",1,50000,3000);
+ cold=N(side,18,136,"一次侧入口  °C",5,45,22,1);
  cold.ValueChanged+=(o,e)=>{if(!editing)inlet=Input(cold);};rating.ValueChanged+=(o,e)=>{if(!editing)full=Input(rating);};
- num=N(side,18,184,"并联台数",1,16,4);
- L(side,18,237,260,"支路参数    /    点击机柜看详情").ForeColor=mint;
- selected=Combo(side,18,278,145);selected.Visible=false;choose=B(side,18,273,145,"CDU 01  ▾",()=>{var menu=new ContextMenuStrip();for(int j=0;j<count;j++){int n=j;menu.Items.Add(selected.Items[j].ToString(),null,(o,e)=>selected.SelectedIndex=n);}menu.Show(choose,0,choose.Height);});enabled=Put(side,new CheckBox(),182,276,95,30,"运行");
- diam=N(side,18,326,"内径  mm",25,400,100);
- pump=N(side,18,372,"单泵功率  kW",1,100,3,1);
- ua=N(side,18,418,"换热 UA  kW/K",1,2000,110);
- filter=N(side,18,464,"过滤器 Δp  kPa",0,500,25,1);
- L(side,18,502,260,"压降基准流量为 40 m³/h");
- B(side,18,551,250,"将参数和启停应用到全部机组",()=>{for(int i=0;i<count;i++)Apply(units[i]);});
- B(side,18,608,250,"重置水温与趋势历史",()=>{ret=32;hist.Clear();sec=0;Step(0);Sample();});
+ num=N(side,18,173,"并联台数",1,16,4);
+ mainS=N(side,18,211,"供水总管  mm",50,1600,300);
+ mainR=N(side,18,247,"回水总管  mm",50,1600,300);
+ mainS.ValueChanged+=(o,e)=>{if(!editing)headerS=Input(mainS);};mainR.ValueChanged+=(o,e)=>{if(!editing)headerR=Input(mainR);};
+ L(side,18,284,260,"支路参数    /    点击机柜看详情").ForeColor=mint;
+ selected=Combo(side,18,278,145);selected.Visible=false;choose=B(side,18,316,145,"CDU 01  ▾",()=>{var menu=new ContextMenuStrip();for(int j=0;j<count;j++){int n=j;menu.Items.Add(selected.Items[j].ToString(),null,(o,e)=>selected.SelectedIndex=n);}menu.Show(choose,0,choose.Height);});enabled=Put(side,new CheckBox(),182,318,95,30,"运行");
+ diam=N(side,18,359,"供水管径  mm",25,400,100);
+ backDia=N(side,18,396,"回水管径  mm",25,400,100);
+ pump=N(side,18,433,"单泵功率  kW",1,100,3,1);
+ ua=N(side,18,470,"换热 UA  kW/K",1,2000,110);
+ filter=N(side,18,507,"过滤器 Δp  kPa",0,500,25,1);
+ L(side,18,539,260,"压降基准流量为 40 m³/h");
+ B(side,18,575,250,"将参数和启停应用到全部机组",()=>{for(int i=0;i<count;i++)Apply(units[i]);});
+ B(side,18,625,250,"重置水温与趋势历史",()=>{ret=32;hist.Clear();sec=0;Step(0);Sample();});
  selected.SelectedIndexChanged+=(o,e)=>SelectUnit();
  EventHandler change=(o,e)=>{if(!editing&&selected.SelectedIndex>=0)Apply(units[selected.SelectedIndex]);};
- foreach(var x in new[]{diam,pump,ua,filter})x.ValueChanged+=change;enabled.CheckedChanged+=change;
+ foreach(var x in new[]{diam,backDia,pump,ua,filter})x.ValueChanged+=change;enabled.CheckedChanged+=change;
  graph.Cursor=Cursors.Hand;graph.MouseDown+=(o,e)=>{for(int i=0;i<count;i++)if(Box(i).Contains(e.Location))OpenDetail(i);};
  TrendUI();BacUI();num.ValueChanged+=(o,e)=>ChangeCount();ChangeCount();ShowPage(0);Step(0);Sample();lines.Add(S(0));lines.Add(S(1));
  var timer=new Timer{Interval=100};timer.Tick+=(o,e)=>{
  if(!paused){Step(.1);if(++frame%10==0)Sample();}else Step(0);
  if(page==3){diagram.Invalidate();if(frame%4==0||paused)detailList.Invalidate();}if(page==0)graph.Invalidate();if(page==1)trend.Invalidate();
- status.Text=(paused?"已暂停":"仿真运行")+"   "+TimeSpan.FromSeconds(sec-1).ToString(@"hh\:mm\:ss");status.ForeColor=paused?orange:mint;
+ status.Text=(syncing?"⇧ ":"")+(paused?"已暂停":"仿真运行")+"   "+TimeSpan.FromSeconds(sec-1).ToString(@"hh\:mm\:ss");status.ForeColor=paused?orange:mint;
  };timer.Start();
  var poll=new Timer{Interval=2000};poll.Tick+=(o,e)=>Poll();poll.Start();
  }
@@ -246,54 +266,44 @@ partial class App:Form{
  net.SelectedIndexChanged+=(o,e)=>{var a=net.SelectedItem as Adapter;ip.Text=a==null?"255.255.255.255":a.cast.ToString();};
  net.Items.AddRange(Adapter.All().ToArray());net.Items.Add("系统默认");net.SelectedIndex=0;
  scan=B(p,0,42,130,"搜索设备",()=>Search(false));
- devices=NetworkBox(p,144,42,383);devices.SelectedIndexChanged+=(o,e)=>{if(devices.SelectedIndex>=0){remote.Items.Clear();info.Text="  已选择 "+devices.SelectedItem;}};
+ devices=NetworkBox(p,144,42,383);devices.SelectedIndexChanged+=(o,e)=>{if(devices.SelectedIndex>=0){remote.Items.Clear();var picked=(PointRef)devices.SelectedItem;if(catalog.ContainsKey(DeviceId(picked)))remote.Items.AddRange(catalog[DeviceId(picked)].ToArray());info.Text="  已选择 "+devices.SelectedItem;}};
  read=B(p,540,42,150,"读取数据点",()=>Search(true));
  B(p,704,42,140,"搜索诊断",()=>MessageBox.Show(U(diagnostic),"BACnet/IP"));
  B(p,858,42,151,"加载离线演示",Demo);
  B(p,1022,42,138,"刷新网卡",()=>{if(busy)return;net.Items.Clear();net.Items.AddRange(Adapter.All().ToArray());net.Items.Add("系统默认");net.SelectedIndex=0;});
  info=L(p,0,86,1160,"  选择与控制器相连的网卡后搜索，也可输入设备 IP 单播。默认共享端口，允许与其他客户端同时运行。");
  L(p,0,123,525,"  01    BACnet 数据点    /    向右拖动").ForeColor=mint;L(p,546,123,614,"  02    放到目标行配对    /    再次拖入可替换").ForeColor=mint;
- remote=List(p,0,156,525,399);targets=List(p,546,156,614,399);
+ remote=List(p,0,156,525,398);targets=List(p,546,156,614,398);
  Drag(remote,i=>"remote:"+i);targets.AllowDrop=true;
  targets.DragOver+=(o,e)=>{int j=targets.IndexFromPoint(targets.PointToClient(new Point(e.X,e.Y)));if(j>=0)targets.SelectedIndex=j;e.Effect=j>=0?DragDropEffects.Copy:DragDropEffects.None;};
  targets.DragDrop+=(o,e)=>{string s=e.Data.GetData(typeof(string)) as string;int j=targets.IndexFromPoint(targets.PointToClient(new Point(e.X,e.Y))),i;
  if(s!=null&&s.StartsWith("remote:")&&int.TryParse(s.Substring(7),out i)&&i>=0&&i<remote.Items.Count&&j>=0)Pair(j,remote.Items[i] as PointRef);};
  link=L(p,0,568,390,"");B(p,405,564,120,"解除配对",()=>{if(targets.SelectedIndex>=0)Pair(targets.SelectedIndex,null);});
  reading=L(p,546,568,614,"");targets.SelectedIndexChanged+=(o,e)=>UpdateReading();
- drive=Put(p,new CheckBox(),0,620,533,40,"  用 IT 热负荷配对值驱动仿真（kW，失联回退到滑块）");
- L(p,546,626,614,"  只读   /   输入按公制   /   在 Live Trend 中选择 BAC 前缀点");
+ MappingControls(p);ModeButtons();
  }
  void Pair(int j,PointRef a){
- string k=all[j];live.Remove(k);hist.Remove(Ext(k));
+ if(sending)return;string k=all[j];
+ if(a!=null&&!Compatible(k,a)){info.Text=Lang("传感器请配对可写点，检查模拟量和二进制类型。","Use a writable sensor target. Check analog / binary types.");return;}
+ if(a!=null&&Conflict(k,a)){info.Text=Lang("该对象已有写入或方向冲突。","Object already assigned to an output or conflicting direction.");return;}
+ StopSync();live.Remove(k);hist.Remove(Ext(k));
  if(a==null){maps.Remove(k);lines.Remove(Ext(k));}else maps[k]=a;
  RefreshLists();targets.SelectedIndex=j;Poll();}
- void UpdateReading(){int i=targets.SelectedIndex;if(i<0||i>=all.Count){reading.Text="";return;}
- string k=all[i];reading.Text="  "+k+"    "+(!maps.ContainsKey(k)?"未配对":live.ContainsKey(k)?"BAC  "+ConvertValue(k,live[k]).ToString("0.00"):"等待读数或通信超时");}
- void Demo(){if(busy)return;remote.Items.Clear();devices.Items.Clear();((Button)devices.Tag).Text="等待搜索设备";
- foreach(string s in new[]{"演示  AI 1   供水温度 °C","演示  AI 2   回水温度 °C","演示  AV 3   IT 热负荷 kW","演示  AI 4   流量 m³/h"})remote.Items.Add(new PointRef{name=s,id=(uint)remote.Items.Count});info.Text="  离线演示   ·   读数由程序生成";}
+ void UpdateReading(){ModeButtons();int i=targets.SelectedIndex;if(i<0||i>=all.Count){reading.Text="";return;}
+ string k=all[i];reading.Text="  "+k+"    "+(!maps.ContainsKey(k)?"未配对":live.ContainsKey(k)?(Command(k)?"RX  ":"ACK  ")+ConvertValue(k,live[k]).ToString("0.00"):Command(k)?"等待读数或通信超时":"待写入");}
+ void Demo(){if(busy||sending)return;StopSync();remote.Items.Clear();devices.Items.Clear();((Button)devices.Tag).Text="等待搜索设备";
+ LoadDemo();info.Text=maps.Values.Any(x=>x.ep!=null)?Lang("演示列表已加载，已有真实设备配对仍保留。","Demo list loaded. Existing hardware mappings remain."):"  离线演示   ·   读数由程序生成";}
  async void Search(bool fetch){
  var d=devices.SelectedItem as PointRef;if(busy||(fetch&&d==null)){info.Text="  请先搜索并选择设备";return;}
- busy=true;scan.Enabled=read.Enabled=false;remote.Items.Clear();if(!fetch){devices.Items.Clear();((Button)devices.Tag).Text="等待搜索设备";}
+ busy=true;scan.Enabled=read.Enabled=false;remote.Items.Clear();if(fetch&&d.ep==null){remote.Items.AddRange(catalog[DeviceId(d)].ToArray());busy=false;scan.Enabled=read.Enabled=true;return;}if(!fetch){catalog.Clear();devices.Items.Clear();((Button)devices.Tag).Text="等待搜索设备";}
  net.Enabled=devices.Enabled=ip.Enabled=port.Enabled=exclusive.Enabled=false;
  var adapter=net.SelectedItem as Adapter;bool single=exclusive.Checked;
  string addr=ip.Text.Trim();int pt=(int)port.Value;info.Text=fetch?"  读取中…":"  正在等待 I-Am…";
  try{using(var b=new Bac()){
  if(!fetch){var r=await Task.Run(()=>b.Search(addr,pt,adapter,single));diagnostic=b.log+Environment.NewLine+string.Join(Environment.NewLine,r);devices.Items.AddRange(r.ToArray());if(r.Count>0)devices.SelectedIndex=0;info.Text=r.Count>0?"  发现 "+r.Count+" 台设备，请选择后读取数据点":"  未收到 I-Am。请查看搜索诊断，确认网卡与端口，或输入控制器 IP 后再搜索。";}
  else{IProgress<string> progress=new Progress<string>(s=>info.Text=s);
- var r=await Task.Run(()=>b.Points(d,progress.Report));remote.Items.AddRange(r.ToArray());info.Text="  已读取 "+r.Count+" 个支持的点（检查前 1024 个对象，超时可能缺项）";}
+ var r=await Task.Run(()=>b.Points(d,progress.Report));catalog[DeviceId(d)]=r;remote.Items.AddRange(r.ToArray());info.Text="  已读取 "+r.Count+" 个支持的点（检查前 1024 个对象，超时可能缺项）";}
  }}catch(Exception e){info.Text=e.Message;if(!fetch)diagnostic=addr+"  UDP "+pt+"   "+e.Message+"\r\n请检查端口是否被独占、所选网卡是否在线。";}finally{scan.Enabled=read.Enabled=net.Enabled=devices.Enabled=ip.Enabled=port.Enabled=exclusive.Enabled=true;busy=false;}
- }
- async void Poll(){
- if(polling||maps.Count==0)return;polling=true;
- try{var copy=maps.ToArray();double w=Math.Sin(sec*.06);
- var values=await Task.Run(()=>{var result=new Dictionary<string,double>();using(var b=new Bac()){
- foreach(var pair in copy){var a=pair.Value;try{
- object v=a.ep==null?(object)new[]{25+w,34+2*w,1800+600*w,45+3*w}[a.id]:b.Read(a,85);
- if(v!=null&&!(v is string)&&Math.Abs(Convert.ToDouble(v))<1e12)result[pair.Key]=Convert.ToDouble(v);
- }catch(Exception){}}}return result;});
- foreach(var pair in copy)if(maps.ContainsKey(pair.Key)&&maps[pair.Key]==pair.Value){live.Remove(pair.Key);if(values.ContainsKey(pair.Key))live[pair.Key]=values[pair.Key];}
- UpdateReading();
- }catch(Exception){live.Clear();UpdateReading();}finally{polling=false;}
  }
  [STAThread]static void Main(string[] args){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
  var a=new App();
@@ -303,9 +313,9 @@ partial class App:Form{
  for(int i=0;i<320;i++){slider.Value=i<80?30:i<160?95:i<220?45:85;Step(1);Sample();}selected.SelectedIndex=3;if(!choose.Text.Contains("04"))throw new Exception("unit selection");
  if(hist[S(1)].Count!=300)throw new Exception("history");
  Demo();Pair(4,(PointRef)remote.Items[2]);for(int j=0;j<25;j++){Application.DoEvents();System.Threading.Thread.Sleep(10);}
- if(!live.ContainsKey(S(4)))throw new Exception("mapping");drive.Checked=true;Step(0);if(load!=live[S(4)])throw new Exception("link");drive.Checked=false;Step(0);
- DeviceTest();for(int j=0;j<9;j++){if(j==8){Toggle(true);Toggle(false);SetGroup(1);}if(j==4){Toggle(true);Toggle(false);SetGroup(2);}ShowPage(j==8?3:j%4);Application.DoEvents();using(var b=new Bitmap(1200,764)){Controls[0].DrawToBitmap(b,new Rectangle(0,0,1200,764));b.Save("screen"+j+".png");}}
- Toggle(true);Toggle(false);if(Math.Abs(ConvertValue("°C",0)-32)>.0001||Math.Abs(ConvertValue("kPa",100)-14.50377)>.001||Math.Abs(Input(cold)-22)>.001||Math.Abs(Input(diam)-100)>.001||!maps.ContainsKey(S(4)))throw new Exception("conversion");
+ if(live.ContainsKey(S(4)))throw new Exception("sensor read");
+ DeviceTest();ExtraTests();for(int j=0;j<9;j++){if(j==8){Toggle(true);Toggle(false);SetGroup(1);}if(j==4){Toggle(true);Toggle(false);SetGroup(2);}ShowPage(j==8?3:j%4);Application.DoEvents();using(var b=new Bitmap(1200,764)){Controls[0].DrawToBitmap(b,new Rectangle(0,0,1200,764));b.Save("screen"+j+".png");}}
+ Toggle(true);Toggle(false);if(Math.Abs(ConvertValue("°C",0)-32)>.0001||Math.Abs(ConvertValue("kPa",100)-14.50377)>.001||Math.Abs(Input(cold)-22)>.001||Math.Abs(Input(diam)-100)>.001||Math.Abs(Input(ua)-110)>.001||!maps.ContainsKey(S(4)))throw new Exception("conversion");
  Toggle(false);Toggle(true);if(full!=3000||inlet!=22)throw new Exception("roundtrip");
  File.WriteAllText("passed.txt",total+" "+sup+" "+ret);Close();}
 }

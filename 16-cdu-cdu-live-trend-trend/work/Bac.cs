@@ -24,11 +24,11 @@ class Adapter {
  }
 }
 class PointRef {
- public IPAddress local;public byte[] route;
+ public int demoIndex=-1;public double? demoValue;public IPAddress local;public byte[] route;
  public IPEndPoint ep; public uint id,dev; public string name;
  public override string ToString(){return ep==null?name:(id>>22==8?"设备 "+dev+"  "+ep+(route==null?"":"  网络 "+(route[0]*256+route[1])+" / "+BitConverter.ToString(route,3)):dev+" / "+new[]{"AI","AO","AV","BI","BO","BV","CAL","CMD","DEV"}[id>>22]+" "+(id&4194303)+"  "+name);}
 }
-class Bac:IDisposable {
+partial class Bac:IDisposable {
  UdpClient sock; byte seq; public string log="";
  public Bac(){sock=new UdpClient(0);}
  public void Dispose(){sock.Close();}

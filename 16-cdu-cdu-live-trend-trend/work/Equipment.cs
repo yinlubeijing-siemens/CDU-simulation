@@ -8,10 +8,13 @@ partial class Unit{
  public int[] device={1,1,1,1,1,1,1,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1};
  public bool[] motors={true,true};
  public double[] opening={100,100};
- public bool Running(int i){return on&&i<device[9]&&motors[i];}
+ public double?[] commands=new double?[4];
+ public bool Request(int i){return commands[i].HasValue?commands[i].Value==1:motors[i];}
+ public double Percent(int i){return commands[2+i]??opening[i];}
+ public bool Running(int i){return on&&i<device[9]&&Request(i);}
  public double Power{get{return p*((Running(0)?1:0)+(Running(1)?1:0));}}
  public bool flowing{get{return q>0;}}
- public double Valve(int n){return device[10+n]>0?opening[n]/100:1;}
+ public double Valve(int n){return device[10+n]>0?Percent(n)/100:1;}
 }
 partial class App{
  string[] equipment={"二次供水温度","二次回水温度","二次供水压力","二次回水压力","二次流量","过滤器进水压力","一次供水温度","供回水压差","漏液检测","循环水泵","一次调节阀","二次隔离阀","一次回水温度","一次供水压力","一次回水压力","一次流量","过滤器回水压力","泵1进水温度","泵1回水温度","泵1进水压力","泵1回水压力","泵2进水温度","泵2回水温度","泵2进水压力","泵2回水压力"};
@@ -23,7 +26,7 @@ partial class App{
  double primary=a.on?a.u*a.Valve(0)/1.163:0;
  double priReturn=primary>0?room+a.h/(1.163*primary):double.NaN;
  double supply=a.flowing?a.t:double.NaN;
- double pipe=30*Math.Pow(100/a.d,5)*a.q*a.q/1600;
+ double pipe=a.flowing?a.PipeK*a.q*a.q/1600+commonLoss:0;
  double[] data={supply,a.flowing?ret:double.NaN,150+loss+pipe,150+loss,a.q,150+loss,room,pipe,0,0,0,0,priReturn,300,200,primary,150};
   d[prefix+"机组运行"]=a.flowing?1:0;d[prefix+"换热量  kW"]=a.h;
  foreach(int j in new[]{6,12,13,14,15,0,1,2,3,4,7,5,16,8})for(int n=1;n<=cfg[j];n++)d[prefix+equipment[j]+" "+n+"  "+measure[j]]=data[j];
@@ -34,11 +37,11 @@ partial class App{
  int j=17+n*4+z;double value=!run||!a.flowing?double.NaN:z<2?supply:z==2?150:150+dp;
  for(int m=1;m<=cfg[j];m++)d[prefix+equipment[j]+" "+m+"  "+measure[j]]=value;
  }
- d[id+"启停指令"]=run?1:0;d[id+"运行反馈"]=run?1:0;d[id+"频率 Hz"]=run?50:0;d[id+"功率 kW"]=run?a.p:0;d[id+"故障"]=0;
+ d[id+"启停指令"]=a.Request(n)?1:0;d[id+"运行反馈"]=run?1:0;d[id+"频率 Hz"]=run?50:0;d[id+"功率 kW"]=run?a.p:0;d[id+"故障"]=0;
  }
  for(int j=0;j<2;j++)if(cfg[10+j]>0){
  string id=prefix+equipment[10+j]+"  ";
- d[id+"开度指令 %"]=a.opening[j];d[id+"开度反馈 %"]=a.opening[j];d[id+"故障"]=0;
+ d[id+"开度指令 %"]=a.Percent(j);d[id+"开度反馈 %"]=a.Percent(j);d[id+"故障"]=0;
  }
  return d;
  }
@@ -123,7 +126,7 @@ partial class App{
  B(left,14,583,249,"复制设备配置到全部机组",()=>{if(MessageBox.Show(english?"Replace equipment on all "+count+" CDUs?":"覆盖当前 "+count+" 台机组的设备清单？",english?"Copy equipment":"批量配置",MessageBoxButtons.YesNo)==DialogResult.Yes)ApplyDevices(true);});
  diagram=Put(details,new Surface(),292,51,395,390);diagram.Paint+=(o,e)=>DrawUnit(e.Graphics);
  var control=Put(details,new Panel(),292,454,395,226);
- L(control,15,10,360,"仿真控制   /   不向现场设备写入").ForeColor=mint;
+ L(control,15,10,360,"手动控制与命令输入").ForeColor=mint;
  master=Put(control,new CheckBox(),15,52,112,28,"机组使能");
  master.CheckedChanged+=(o,e)=>{if(!filling)enabled.Checked=master.Checked;};
  for(int j=0;j<2;j++){int n=j;
@@ -132,7 +135,7 @@ partial class App{
  position[j]=N(control,16,97+43*j,equipment[10+j]+"  %",0,100,100);
  position[j].ValueChanged+=(o,e)=>{if(!filling)units[current].opening[n]=(double)position[n].Value;};
  }
- L(control,15,185,365,"水泵功率按单台设置，停泵或关隔离阀可断流。");
+ L(control,15,185,365,"命令优先，失联恢复手动值");
  caption=L(details,701,51,459,"");caption.ForeColor=mint;
  detailList=Put(details,new ListBox{DrawMode=DrawMode.OwnerDrawFixed,IntegralHeight=false,BorderStyle=BorderStyle.None,ItemHeight=29},701,85,459,536);
  detailList.DrawItem+=(o,e)=>{
@@ -158,8 +161,8 @@ partial class App{
  R(g,C(0x263e51),60,139,76,36);T(g,"过滤器",73,146,fg,14);
  R(g,C(0x21445a),200,129,101,56);for(int k=0;k<7;k++)R(g,Temp(ret+(a.t-ret)*k/6),209+12*k,137,8,18);
  T(g,"板式换热",222,159,fg,14);
- T(g,a.device[10]>0?"一次阀 "+a.opening[0]+"%":"一次侧直通",193,191,mut,13);
- if(a.device[11]>0){R(g,C(0x20405a),38,255,78,42);T(g,"隔离阀",54,256,fg,13);T(g,a.opening[1]+"%",57,274,mint,13);}
+ T(g,a.device[10]>0?"一次阀 "+a.Percent(0).ToString("0.#")+"%":"一次侧直通",193,191,mut,13);
+ if(a.device[11]>0){R(g,C(0x20405a),38,255,78,42);T(g,"隔离阀",54,256,fg,13);T(g,a.Percent(1).ToString("0.#")+"%",57,274,mint,13);}
  for(int j=0;j<a.device[9];j++){
  int y=a.device[9]==1?276:249+54*j;bool active=run&&a.Running(j);
  Pipe(g,285,276,285,y,blue,active);Pipe(g,285,y,125,y,blue,active);Pipe(g,125,y,125,276,blue,active);
@@ -178,7 +181,7 @@ partial class App{
  double dual=units[3].q;motors[1].Checked=false;Step(0);if(units[3].q>=dual)throw new Exception("pump");
  position[1].Value=0;Step(0);if(units[3].q!=0)throw new Exception("valve");
  motors[1].Checked=true;position[1].Value=100;position[0].Value=80;Step(0);Sample();
- Pair(all.IndexOf(key),(PointRef)remote.Items[0]);counts[2].Value=2;ApplyDevices(false);
+ Pair(all.IndexOf(key),(PointRef)remote.Items[9]);counts[2].Value=2;ApplyDevices(false);
  var pfx=Prefix(3);double drop=vals[pfx+"过滤器进水压力 1  kPa"]-vals[pfx+"过滤器回水压力 1  kPa"];
  if(Math.Abs(drop-units[3].f*units[3].q*units[3].q/1600)>.0001||!vals.ContainsKey(pfx+"泵2回水压力 1  kPa")||all.Contains(Prefix(0)+"泵2回水压力 1  kPa"))throw new Exception("sensor pressure");
  if(Math.Abs((vals[pfx+"一次回水温度 1  °C"]-room)*1.163*vals[pfx+"一次流量 1  m³/h"]-units[3].h)>.0001)throw new Exception("primary");

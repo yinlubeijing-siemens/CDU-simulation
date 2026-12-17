@@ -26,7 +26,7 @@ partial class App{
  if(!us)return v;
  if(box==cold)return (v-32)/1.8;
  if(box==rating)return v/btu;
- if(box==diam)return v*25.4;
+ if(box==diam||box==backDia||box==mainS||box==mainR)return v*25.4;
  if(box==pump)return v/hp;
  if(box==ua)return v*1.8/btu;
  return v/psi;
@@ -41,11 +41,12 @@ partial class App{
  }
  void SetBranch(Unit a){
  SetInput(diam,a.d,25,400,0,1/25.4);SetInput(pump,a.p,1,100,1,hp);
- SetInput(ua,a.u,1,2000,0,btu/1.8);SetInput(filter,a.f,0,500,1,psi);
+ SetInput(backDia,a.dr,25,400,0,1/25.4);SetInput(ua,a.u,1,2000,0,btu/1.8);SetInput(filter,a.f,0,500,1,psi);
  }
  void Toggle(bool lang){
  if(lang)english=!english;else{
  editing=true;us=!us;
+ SetInput(mainS,headerS,50,1600,0,1/25.4);SetInput(mainR,headerR,50,1600,0,1/25.4);
  SetInput(cold,inlet,5,45,1,1.8,32);SetInput(rating,full,1,50000,0,btu);
  SetBranch(units[selected.SelectedIndex]);editing=false;}
  writing=true;try{
@@ -88,6 +89,32 @@ CDU 详情|CDU detail
 支路参数    /    点击机柜看详情|Branch  /  Click a CDU for details
 运行中|Running
 运行|On
+供水总管|Supply main
+回水总管|Return main
+供水管径|Supply ID
+回水管径|Return ID
+换热系数|Heat transfer
+已新增配对|Mappings added
+开始写回|Start writes
+停止写回|Stop writes
+释放全部 P16|Release all P16
+待写入|Not sent
+命令读取|Command input
+传感器及反馈写回|Sensor and feedback output
+确认发送值|Last acknowledged value
+写回中|Writing
+已停止|Stopped
+手动控制与命令输入|Manual and BACnet controls
+命令优先，失联恢复手动值|BACnet commands override manual values
+按点类型自动配对|Direction by point type
+命令与传感器|Commands and sensors
+写入当前值|Write current
+释放优先级 16|Release P16
+智能配对 · CDU 01|CDU 01 template
+周期读取|Poll
+单次写入并回读|Write once and verify
+BACnet 使用公制|BACnet uses SI
+解除配对不会撤销写入|Unpairing does not release commands
 内径|Pipe ID
 单泵功率|Pump
 换热 UA|UA
