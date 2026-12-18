@@ -134,7 +134,7 @@ partial class App{
  preview=L(left,16,499,254,"");preview.ForeColor=orange;
  commit=B(left,14,540,249,"应用到当前 CDU",()=>ApplyDevices(false));
  B(left,14,583,249,"复制设备配置到全部机组",()=>{if(MessageBox.Show(english?"Replace equipment on all "+count+" CDUs?":"覆盖当前 "+count+" 台机组的设备清单？",english?"Copy equipment":"批量配置",MessageBoxButtons.YesNo)==DialogResult.Yes)ApplyDevices(true);});
- diagram=Put(details,new Surface(),292,51,395,390);diagram.Paint+=(o,e)=>DrawUnit(e.Graphics);
+ diagram=Put(details,new Surface(),292,51,395,390);diagram.Cursor=Cursors.Hand;diagram.Click+=(o,e)=>Enlarge();diagram.Paint+=(o,e)=>DrawUnit(e.Graphics);
  var control=Put(details,new Panel(),292,454,395,226);
  L(control,15,10,360,"手动控制与命令输入").ForeColor=mint;
  master=Put(control,new CheckBox(),15,52,112,28,"机组使能");
@@ -159,29 +159,6 @@ partial class App{
  B(details,929,638,231,"定位到 BACnet 配对",()=>{if(detailList.SelectedItem==null)return;int index=all.IndexOf((string)detailList.SelectedItem);ShowPage(2);targets.SelectedIndex=index;targets.TopIndex=Math.Max(0,index-3);targets.Focus();});
  }
 
- void DrawUnit(Graphics g){
- var a=units[current];bool run=a.flowing;
- g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
- T(g,"二次侧水路",16,13,fg,17,true);T(g,run?"●  循环运行":"●  无流量",275,14,run?mint:orange,15);
- T(g,"回水",18,59,mut);T(g,"供水",215,59,mut);
- T(g,run?TempNum(ret)+" °C":"—",15,81,orange,25,true);
- T(g,run?TempNum(a.t)+" °C":"—",213,81,blue,25,true);
- Pipe(g,25,157,363,157,Temp(ret),run);Pipe(g,363,157,363,276,blue,run);
- Pipe(g,363,276,285,276,blue,run);Pipe(g,125,276,25,276,blue,run);
- R(g,C(0x263e51),60,139,76,36);T(g,"过滤器",73,146,fg,14);
- R(g,C(0x21445a),200,129,101,56);for(int k=0;k<7;k++)R(g,Temp(ret+(a.t-ret)*k/6),209+12*k,137,8,18);
- T(g,"板式换热",222,159,fg,14);
- T(g,a.device[10]>0?"一次阀 "+a.Percent(0).ToString("0.#")+"%":"一次侧直通",193,191,mut,13);
- if(a.device[11]>0){R(g,C(0x20405a),38,255,78,42);T(g,"隔离阀",54,256,fg,13);T(g,a.Percent(1).ToString("0.#")+"%",57,274,mint,13);}
- for(int j=0;j<a.device[9];j++){
- int y=a.device[9]==1?276:249+54*j;bool active=run&&a.Running(j);
- Pipe(g,285,276,285,y,blue,active);Pipe(g,285,y,125,y,blue,active);Pipe(g,125,y,125,276,blue,active);
- using(var b=new SolidBrush(active?C(0x107364):C(0x384d5a)))g.FillEllipse(b,182,y-21,42,42);
- T(g,"P"+(j+1),193,y-11,fg,15,true);T(g,a.Speed(j).ToString("0.#")+"%",290,y-11,active?mint:mut,13,true);
- }
- if(a.device[9]==0)T(g,"未配置水泵",132,265,orange);
- R(g,C(0x284157),16,337,363,1);T(g,FlowNum(a.q)+" m³/h",10,350,blue,15,true);T(g,HeatNum(a.h)+" kW",126,350,fg,15,true);T(g,"泵 "+PumpNum(a.Power)+PumpU(),275,351,mut,13);
- }
  void DeviceTest(){
  var legacy=Upgrade(new[]{1,1,1,1,1,3,2,0,0,1,1,0});var old=Upgrade(Enumerable.Range(0,25).ToArray());if(old[17]!=19||old[20]!=24)throw new Exception("v2");if(legacy[16]!=3||legacy[6]!=2||legacy.Length!=21)throw new Exception("legacy");
  var baseConfig=units.Select(a=>a.device).ToArray();var max=counts.Select(c=>(int)c.Maximum).ToArray();SaveDevices(units.Select(a=>max).ToArray(),16);Sample();if(all.Count!=1158||all.Distinct().Count()!=1158)throw new Exception("maximum points");SaveDevices(baseConfig,16);

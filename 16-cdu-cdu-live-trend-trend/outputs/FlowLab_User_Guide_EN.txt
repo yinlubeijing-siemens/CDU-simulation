@@ -1,0 +1,430 @@
+﻿FlowLab Liquid Cooling Simulator | Windows User Guide
+====================================================
+
+Getting started
+---------------
+Open FlowLab-3D.exe (standalone) or FlowLab.exe (in the ZIP). Windows 10 or 11 with .NET Framework 4.8 and a
+display area of at least 1200 × 764 pixels is recommended. FlowLab installs
+no background service. Closing the application clears operating settings,
+point mappings and trend history. Export a CSV before exiting to keep data.
+
+Select English on the top bar. To change units, select SI → US or US → SI.
+Language and units are independent. Click a cooling distribution unit (CDU)
+on Overview, choose Primary, Secondary or Pump, edit the equipment counts
+and select Apply to this CDU. Select a point and choose Locate BACnet target
+or Add to trend. Export config saves the number of CDUs and equipment counts
+only. BACnet uses metric values regardless of the display units.
+
+
+3D overhead views
+-----------------
+Overview uses one row for 1–8 CDUs and two for 9–16. All CDUs share a
+single supply main and a single return main connected to one server bank.
+Dots mark connected tees. Crossings without dots are separate pipes.
+P shows the simulated speeds of pumps 1 and 2 in percent. Stopped pumps
+show 0. V shows primary and secondary isolation valve openings in percent,
+in that order. Values are rounded. A dash means the device is absent.
+The racks on the right
+represent the server load. Click the top, front or side of a CDU to open
+its detail page. Click the model there to open a resizable enlarged view.
+Click again or press Esc to return. Simulation and active communications
+continue while the enlarged view is open. Both views use a fixed oblique
+projection. The equipment and pipe runs are schematic and not to scale.
+
+1. Piping and heat transfer
+---------------------------
+Main ID sets one inside diameter for both the supply and return mains.
+The default is 300 mm. Each CDU has its own Branch ID setting, shared by
+its supply and return pipes. The default is 100 mm.
+
+Select a CDU to set its branch diameter, rated power per pump, heat exchanger
+UA and filter pressure drop. UA ranges from 1 to 2,000 kW/K and defaults to
+110 kW/K. In US units it is displayed in kBtu/(h·°F).
+
+Apply branch settings to all copies the selected CDU's branch settings and
+enable state to all current units. Equipment configuration files store counts
+only.
+
+
+2. Reading BACnet commands and writing simulated values
+-------------------------------------------------------
+Connect to a controller and select Read points. Drag a controller point onto
+a FlowLab target row. The target's function determines the direction.
+FlowLab reads the object list and point names during discovery. During
+operation, it reads Present_Value only on command points.
+
+[R] Controller → FlowLab
+
+  • Run command and each pump's start/stop command accept 0 or 1.
+  • Pump speed, primary valve position and isolation valve position accept
+    0–100%. A value of 100 means full speed or fully open.
+  • Polling starts automatically after pairing. Valid commands override
+    manual settings. If a read times out or the value is out of range,
+    FlowLab falls back to the manual setting.
+  • A unit run command of 0 stops all pumps in that CDU. With a command
+    of 1, each pump still needs a start command of 1 and a speed above 0.
+  • RX shows the command received from the controller.
+
+[W] FlowLab → Controller
+
+Temperature, pressure, flow, leak detection, pump run feedback, valve position
+feedback, power, faults, heat transfer, IT load and all other non-command
+points are outputs.
+
+Use dedicated writable test objects, preferably Analog Value (AV) or Binary
+Value (BV). FlowLab also supports Analog Output (AO) and Binary Output (BO)
+where the device permits writes. Never target outputs that control live
+equipment. Analog Input (AI) and Binary Input (BI) cannot be write targets.
+Binary objects accept only binary points. Each write target may be assigned
+only once. Verify units, range and scaling before enabling writes. FlowLab
+does not detect them automatically.
+
+Starting writes
+
+Select Start writes. For physical devices, first check every target and
+confirm that you are authorized to use priority 16 on those objects.
+
+Each cycle reads commands, updates the simulation and writes the resulting
+snapshot one point at a time. A cycle is scheduled about every two seconds.
+If the preceding cycle is still running, FlowLab skips the next trigger.
+Points without a valid value are skipped. The controller may retain an
+earlier value.
+
+For outputs, ACK and BAC trend lines show the last transmitted value the
+controller acknowledged. FlowLab does not read the output back. The value
+currently in effect at the controller may differ. A write failure stops
+periodic writes. After a timeout, check the actual device state. A request
+may have reached the controller even if no acknowledgment arrived.
+
+Stopping writes and releasing priority 16
+
+Select Stop writes to prevent further output requests. Requests already
+sent may still complete. Pausing the simulation, editing the equipment list,
+changing mappings or changing the number of parallel CDUs also stops periodic
+writes. Select Start writes again to resume. Command polling runs separately.
+
+Stopping writes, unpairing points and closing FlowLab do not automatically
+release values written at priority 16. After stopping, select a point and
+choose Release P16, or choose Release all P16 and review the objects for
+which FlowLab attempted writes during this session. Confirm to send NULL.
+Non-commandable objects may not support release. Verify the device state
+after testing.
+
+Mapping other CDUs from a template
+
+1. Pair the points on CDU 01 with objects on a single controller.
+2. Select CDU 01 template. Check the controller assigned to each CDU.
+3. Select Preview matches, review the proposed mappings and select
+   Apply checked.
+
+FlowLab matches object type and a unique normalized point name. If a name
+is missing, it uses the object instance number. Existing mappings are
+preserved and conflicts are skipped. Applying the template sends no writes.
+Mappings are cleared when FlowLab closes.
+
+
+3. Display and input units
+--------------------------
+Use English or the Chinese language button on the top bar to switch languages.
+Changing the language or units preserves trend history and mappings.
+CSV files use the units displayed at export time.
+
+Quantity                       Metric              US
+Temperature                    °C                  °F
+Pressure and differential      kPa                 psi
+Flow                           m³/h                US gpm
+Pipe inside diameter           mm                  in
+Power per pump                 kW                  hp
+Heat transfer and IT load      kW                  kBtu/h
+Heat exchanger UA              kW/K                kBtu/(h·°F)
+
+BACnet values must use the corresponding metric units. FlowLab sends IT
+load in kW. If field points use US units, convert them upstream. Custom
+point names and operating-system network adapter names remain unchanged.
+
+
+4. Sensor locations and model assumptions
+------------------------------------------
+In CDU detail, use Primary, Secondary and Pump to configure the equipment.
+Primary supply and return temperatures, supply and return pressures, and
+flow can be configured separately.
+
+The secondary filter has inlet and return pressure points in place of the
+old filter differential pressure point. Subtract outlet pressure from inlet
+pressure to obtain the current filter pressure drop. Filter Δp on Overview
+is the reference pressure drop at 40 m³/h.
+
+When importing a FlowLab-1 configuration, FlowLab maps the old primary
+inlet temperature to primary supply temperature. The old filter differential
+pressure sensor count is applied to each of the two filter pressure points.
+Other newly introduced points start disabled.
+
+Primary circuit
+
+The example supply and return boundary pressures are 300 and 200 kPa,
+respectively. For an enabled CDU, the estimated primary flow in m³/h is
+
+  Primary flow = configured UA × primary valve opening fraction / 1.163
+
+Primary return temperature equals primary supply temperature plus the heat
+transfer rate divided by the primary water heat capacity rate. At zero
+primary flow, the primary return temperature reading is blank.
+
+Pumps and secondary circuit
+
+Each pump has inlet and return pressure points only. FlowLab-2 imports
+retain pump pressure settings and ignore pump temperature settings. New
+equipment files use the FlowLab-3 format.
+
+Inlet refers to pump suction. The point labeled return represents pump
+discharge. Readings are blank when the pump is stopped or there is no flow.
+The model uses 150 kPa for pump suction and filter return. Pump discharge
+pressure is suction pressure plus the pressure rise from the calculated
+pump head. Pump heat is included in the overall loop energy balance.
+
+Secondary return pressure is 150 kPa plus filter pressure drop. Secondary
+supply pressure adds the piping pressure drop to that return pressure.
+These are simplified simulation assumptions. Mapped BACnet values are
+displayed separately.
+
+
+Live Trend | Seven-day rolling history
+--------------------------------------
+All configured simulation points and mapped BAC channels are sampled once
+per simulated second, even when the trend page is closed. Each continuously
+present point retains up to 604,800 readings. After that, the oldest second
+expires when each new one arrives. Pausing stops the simulation clock.
+Sleep time is not backfilled. The time scale starts at launch or reset.
+
+Select 5 min, 1 h, 6 h, 1 d, 3 d or 7 d. The arrow buttons step back and
+forward by one window. Live returns to the newest data. The earliest
+available time advances with the rolling window. Unrecorded periods are
+blank. Each chart column preserves the high and low readings within it.
+Clear chart removes visible traces without clearing history. Export CSV
+uses the selected time window and traces, at one-second resolution. Select
+7 d to export all retained readings. Wait for export to finish before exit.
+
+The history cache uses up to 336 sealed half-hour blocks plus the current
+block. Expired readings disappear from queries immediately. Files are
+reclaimed as entire blocks expire. The cache is session-only. Export before
+exiting, resetting or removing points.
+
+The Windows temporary drive needs about 5.6 GB in the worst case of 1,158
+simulation points plus 1,158 BAC channels changing continuously. Constant
+channels are compressed. Allow at least 7 GB per instance plus CSV space.
+Low storage (less than 256 MiB projected free after the write), inaccessible
+temporary storage or a write backlog may leave gaps. If a cache warning
+appears, check the temporary directory and free disk space, and export the
+remaining records.
+
+5. Quick tests
+--------------
+1. Start with the default four CDUs and a full-load rating of 3,000 kW.
+   Raise Server load from 60% to 90%. Watch the return temperature rise,
+   the supply temperature change and the pipe colors respond. Blue to
+   orange represents 22–34 °C. Values outside this range use the nearest
+   endpoint color. Moving dashes indicate direction. Their speed does
+   not indicate flow rate.
+
+2. Select a branch by clicking a cabinet or the CDU number button.
+   Clear On to simulate a shutdown under manual control. Applying branch
+   settings to all also copies the enable state. Reducing the CDU count
+   removes mappings for the removed units. Reset water and history sets
+   the return temperature to 32 °C and clears the trend history.
+
+3. In Live Trend, drag a point from the left into the chart or double-click
+   it. Display up to six traces, each with its own scale. FlowLab takes one
+   sample per simulated second and keeps a rolling seven-day history.
+   Click × to remove a trace. The CSV contains only selected points, with
+   time in simulated seconds. Pausing stops sampling and writes. Command
+   polling continues.
+
+4. Start a fresh session and select Offline demo on the BACnet page.
+   Demo points and existing hardware mappings can coexist. For CDU 01,
+   make the following mappings.
+
+   Demo object     FlowLab point                         Direction
+   BV 13           Unit run command                      [R]
+   AV 14           Pump 1 speed command                  [R]
+   BV 9            Pump 1 start/stop command             [R]
+   AV 7            Primary valve position command        [R]
+   AV 5            Secondary supply temperature 1        [W]
+
+   Select Start writes and check RX and ACK.
+
+
+6. Configuring an individual CDU
+--------------------------------
+Click a cabinet on Overview or select CDU detail on the top bar. Use
+Previous and Next to switch units. In the equipment panel, 0 means the
+device is absent.
+
+  • Sensors of each type                    0–3
+  • Circulation pumps                       0–2
+  • Primary control valve                   0–1
+  • Secondary isolation valve               0–1
+
+Select Apply to this CDU after changing counts. Copy equipment to all CDUs
+overwrites equipment counts for all current units. It leaves start/stop
+states and valve positions unchanged.
+
+Use Import config and Export config for .cdu files. These files contain the
+number of parallel CDUs and each unit's equipment counts. Operating settings,
+point mappings and history are excluded.
+
+Each row on the right shows the simulated and mapped values. Select a row,
+choose Locate BACnet target and drag a controller point from the left to the
+selected row. Alternatively, select Add to trend. Equipment changes remove
+mappings and history only for deleted points. Unit run command and heat
+transfer are always present. Each CDU supports up to 72 points. With 16
+CDUs and six system points, the maximum is 1,158 points.
+
+Each pump has a start/stop command, running feedback, a speed command,
+power and a fault point. Each valve has a position command, position
+feedback and a fault point. The center checkboxes provide manual pump
+control. Set rated power per pump. FlowLab sums the power of the running
+pumps. A branch without pumps has no flow.
+
+The primary valve opening fraction scales UA. For a secondary isolation
+valve opening fraction v greater than zero, add 10 × (1/v² − 1) inside
+the square brackets in the pressure drop equation in Section 9. A fully
+closed valve stops flow. An absent valve is treated as fully open.
+
+Sensors are mapped individually by type and sequence number. Sensors at
+the same location share the same ideal simulated reading. On the Pump tab,
+set each pump's manual fallback speed independently. The default is 100%.
+
+  Running pump power = rated power × (speed percentage / 100)³
+
+Stopped pumps consume zero power in the model. Leak and fault points
+default to 0.
+
+
+7. Connecting to physical devices
+---------------------------------
+Use only networks on which you are authorized to operate.
+
+1. Select the IPv4 network adapter connected to the controller. FlowLab
+   initially favors an interface with a gateway. The target field is filled
+   with that adapter's subnet broadcast address. You may enter a single
+   controller IP address instead. The default UDP port is 47808.
+2. After changing networks, select Refresh NICs. Select Discover, choose
+   a responding device and select Read points. Drag points to their target
+   rows.
+3. If broadcast discovery fails, try a specific device address. Check the
+   adapter, port, firewall and device read permissions.
+
+The local test used Ethernet address 10.0.0.206, broadcast address
+10.0.0.255 and shared-port mode. These addresses are examples.
+
+Shared mode listens on the standard port and a temporary unicast port.
+Broadcast discovery takes about five seconds and sends both global and
+local Who-Is requests. Select Diagnostics to see port status, reply counts
+and device addresses. If a device requires a specific source port, close
+the client occupying that port and retry with Exclusive port selected.
+
+FlowLab supports BACnet/IP Who-Is, I-Am, ReadProperty and WriteProperty.
+It checks up to the first 1,024 Object_List entries by index and stops
+early after four consecutive index failures. Supported object types are
+AI, AO, AV, BI, BO and BV. Binary values are displayed as enumerations.
+Routed replies containing source network addresses are supported. FlowLab
+does not provide BBMD registration, segmented responses or automatic unit
+conversion for field points. Verify names, engineering units and scaling.
+
+Local UDP tests covered simulated reads and routed replies. Discovery on
+the physical LAN found two devices. Their point lists and actual values
+have not been verified.
+
+
+8. Differential pressure on Overview
+-------------------------------------
+Header ΔP at the top of Overview represents the pressure difference
+between the common secondary supply and return mains. In metric units,
+the estimate is
+
+  Header ΔP = 16 × (300/H)^5 × (Q/400)^2 kPa
+
+Choose Header differential P in Live Trend to plot it. H and Q are
+defined below.
+
+The Δ reading on the bottom line of each cabinet is the CDU's secondary
+supply pressure minus its return pressure. With flow, it equals the header
+differential plus the branch piping pressure drop. A branch with no flow
+shows 0. The right panel repeats the selected CDU's ΔP. US mode uses psi.
+
+The cabinet reading is available without a differential pressure sensor.
+To map or trend that CDU reading, configure a differential pressure point
+on the Secondary tab.
+
+
+9. Model equations and limitations
+-----------------------------------
+All branches share one return temperature. FlowLab solves their flows
+together. Pump efficiency is assumed to be 70%. The equations below use
+metric units.
+
+  0.70 × P = q × Δp / 3600
+
+  Δp = [30 × (100/D)^5 + F] × (q/40)^2
+       + 16 × (300/H)^5 × (Q/400)^2
+
+  P    Total electrical power of the running pumps in the branch, kW
+  q    Branch flow, m³/h
+  Δp   Total pressure drop used in the branch pump calculation, kPa
+  D    Inside diameter of both branch pipes, mm
+  H    Inside diameter of both common mains, mm
+  Q    Total flow through the parallel CDUs, m³/h
+  F    Filter pressure drop at 40 m³/h, kPa
+
+Branch flow is capped at 400 m³/h. Pipe resistance coefficients are
+illustrative. The model does not use manufacturer pump curves.
+
+The primary inlet is treated as a constant-temperature boundary. For a
+flowing branch, the secondary water heat capacity rate C and outlet
+temperature are calculated as follows.
+
+  C = 1.163 × q
+  UA_effective = configured UA × primary valve opening fraction
+  T_out = T_primary + (T_return − T_primary) × exp(−UA_effective/C)
+
+C and UA are in kW/K. Heat transfer is C times the inlet-to-outlet
+temperature difference. The combined supply temperature is the
+flow-weighted average of the CDU outlet temperatures.
+
+Return temperature is integrated using an equivalent water mass of
+5,000 kg and a thermal capacity of 20,900 kJ/K.
+
+  Net heat accumulation rate = IT load + running pump electrical power
+                               − total heat transfer rate
+
+When all units stop, the supply display shows the mixed water temperature.
+Cabinet outlet readings are blank. The 45 °C alert is illustrative. The
+model caps temperature at 100 °C and does not model phase changes. Each
+timer tick advances the simulation by 0.1 second. Simulation time may run
+slower than real time.
+
+These example parameters are intended for trend demonstrations and
+comparisons. Calibrate the model against measured performance curves
+before using it to size equipment.
+
+
+10. Building from source
+-------------------------
+Extract the complete package. Open PowerShell in the extracted directory
+and run the following command on one line.
+
+& C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /codepage:65001 /optimize+ /target:winexe /out:FlowLab.exe App.cs Bac.cs Equipment.cs Locale.cs Bindings.cs Sync.cs Scene.cs History.cs Trends.cs
+
+Loopback tests
+
+  • Compile loop.cs together with Bac.cs as a separate console program.
+  • WriteTest.cs uses a local simulated device. In the build command above,
+    replace /target:winexe with /target:exe /main:WriteTest, change the
+    output to /out:WriteTest.exe and append WriteTest.cs to the source list.
+  • DirectionTest.cs uses a simulated controller at 127.0.0.1 to verify
+    command reads and sensor writes. Follow the WriteTest instructions,
+    replacing every occurrence of WriteTest with DirectionTest.
+
+
+
+Compile HistoryTest.cs with History.cs as a console application. Use --full for the accelerated full-channel test. Build WeekPlotTest.cs like DirectionTest with WeekPlotTest as the entry point.

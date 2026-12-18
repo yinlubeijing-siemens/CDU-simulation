@@ -27,14 +27,14 @@ partial class Unit{
 }
 partial class App:Form{
  Unit[] units=Enumerable.Range(0,16).Select(i=>new Unit()).ToArray();
- int count=4,page,frame,sec;
+ int count=4,page,frame;
  double ret=32,sup=25,total,heat,load,room=22;
  bool paused,busy,polling,editing;
  string[] keys={"供水温度","回水温度","支路流量","换热量","泵功率","过滤压降"};
  string[] dims={"°C","°C","m³/h","kW","kW","kPa"};
  string[] sys={"总供水温度","总回水温度","总流量","总换热量","IT 热负荷","总供回水压差"};
  Dictionary<string,double> vals=new Dictionary<string,double>();
- Dictionary<string,List<double>> hist=new Dictionary<string,List<double>>();
+ readonly History hist=new History();
  Dictionary<string,PointRef> maps=new Dictionary<string,PointRef>();
  Dictionary<string,double> live=new Dictionary<string,double>();
  List<string> lines=new List<string>();
@@ -117,12 +117,11 @@ partial class App:Form{
  UpdateDP();ret=Math.Min(100,ret+dt*(load+power-heat)/20900);
  }
  void Sample(){
- foreach(string k in all.Concat(maps.Keys.Select(Ext))){
- if(!hist.ContainsKey(k))hist[k]=new List<double>();var h=hist[k];
- h.Add(k.StartsWith("BAC  ")?(live.ContainsKey(k.Substring(5))?live[k.Substring(5)]:double.NaN):vals[k]);if(h.Count>300)h.RemoveAt(0);}
- sec++;
+ foreach(var k in all)hist.Put(k,vals[k]);
+ foreach(var k in maps.Keys){double x;hist.Put(Ext(k),live.TryGetValue(k,out x)?x:double.NaN);}
+ hist.Next();RefreshTrend(false);
  }
- void AddLine(string k){if(lines.Contains(k))return;if(lines.Count>=6){MessageBox.Show(english?"Remove a series first (maximum 6).":"最多同时显示 6 条曲线，请先移除一条。");return;}lines.Add(k);trend.Invalidate();}
+ void AddLine(string k){if(lines.Contains(k))return;if(lines.Count>=6){MessageBox.Show(english?"Remove a series first (maximum 6).":"最多同时显示 6 条曲线，请先移除一条。");return;}lines.Add(k);RefreshTrend(true);}
  public App(){
  Text="FlowLab   |   数据中心液冷仿真";Font=F(15);BackColor=bg;ClientSize=new Size(1200,764);StartPosition=FormStartPosition.CenterScreen;AutoScroll=true;
  var root=Put(this,new Panel(),0,0,1200,764);root.BackColor=bg;
@@ -151,99 +150,33 @@ partial class App:Form{
  L(side,18,496,260,"压降基准流量为 40 m³/h");
  selectedDP=L(side,18,531,259,"");selectedDP.ForeColor=mint;
  B(side,18,575,250,"将参数和启停应用到全部机组",()=>{for(int i=0;i<count;i++)Apply(units[i]);});
- B(side,18,625,250,"重置水温与趋势历史",()=>{ret=32;hist.Clear();sec=0;Step(0);Sample();});
+ B(side,18,625,250,"重置水温与趋势历史",()=>{ret=32;hist.Clear();frame=0;heldEnd=-1;RefreshTrend(true);Step(0);Sample();});
  selected.SelectedIndexChanged+=(o,e)=>SelectUnit();
  EventHandler change=(o,e)=>{if(!editing&&selected.SelectedIndex>=0)Apply(units[selected.SelectedIndex]);};
  foreach(var x in new[]{diam,pump,ua,filter})x.ValueChanged+=change;enabled.CheckedChanged+=change;
- graph.Cursor=Cursors.Hand;graph.MouseDown+=(o,e)=>{for(int i=0;i<count;i++)if(Box(i).Contains(e.Location))OpenDetail(i);};
+ graph.MouseMove+=(o,e)=>graph.Cursor=Pick(e.Location)>=0?Cursors.Hand:Cursors.Default;graph.MouseDown+=(o,e)=>{int hit=Pick(e.Location);if(e.Button==MouseButtons.Left&&hit>=0)OpenDetail(hit);};
  TrendUI();BacUI();num.ValueChanged+=(o,e)=>ChangeCount();ChangeCount();ShowPage(0);Step(0);Sample();lines.Add(S(0));lines.Add(S(1));
  var timer=new Timer{Interval=100};timer.Tick+=(o,e)=>{
- if(!paused){Step(.1);if(++frame%10==0)Sample();}else Step(0);
- if(page==3){diagram.Invalidate();if(frame%4==0||paused)detailList.Invalidate();}if(page==0)graph.Invalidate();if(page==1)trend.Invalidate();
- status.Text=(syncing?"⇧ ":"")+(paused?"已暂停":"仿真运行")+"   "+TimeSpan.FromSeconds(sec-1).ToString(@"hh\:mm\:ss");status.ForeColor=paused?orange:mint;
+ if(!paused){Step(.1);frame=(frame+1)%36000;if(frame%10==0)Sample();}else Step(0);
+ if(page==3){diagram.Invalidate();if(frame%4==0||paused)detailList.Invalidate();}if(page==0)graph.Invalidate();
+ status.Text=(syncing?"⇧ ":"")+(paused?"已暂停":"仿真运行")+"   "+ElapsedLabel(sec-1);status.ForeColor=paused?orange:mint;
+ if(hist.Warning!=null){status.Text=Lang("趋势缓存异常","Trend cache warning");status.ForeColor=orange;}
  };timer.Start();
  var poll=new Timer{Interval=2000};poll.Tick+=(o,e)=>Poll();poll.Start();
  }
  void UpdateDP(){int n=selected.SelectedIndex;if(n>=0)selectedDP.Text="CDU "+(n+1).ToString("00")+"   ΔP    "+Pressure(units[n].Delta(commonLoss))+" kPa";}
- void ShowPage(int n){if(n==0)UpdateDP();if(n!=3&&!LeaveDetail())return;details.Visible=n==3;page=n;for(int i=0;i<3;i++){pages[i].Visible=n==i;tabs[i].BackColor=n==i?C(0x11665f):panel;}}
+ void ShowPage(int n){if(n==0)UpdateDP();if(n!=3&&!LeaveDetail())return;details.Visible=n==3;page=n;if(n==1)RefreshTrend(true);for(int i=0;i<3;i++){pages[i].Visible=n==i;tabs[i].BackColor=n==i?C(0x11665f):panel;}}
 
  void R(Graphics g,Color c,float x,float y,float w,float h){using(var b=new SolidBrush(c))g.FillRectangle(b,x,y,w,h);}
  void T(Graphics g,string s,float x,float y,Color c,int size=15,bool bold=false){using(var b=new SolidBrush(c))using(var f=F(size,bold))g.DrawString(U(s),f,b,x,y);}
- void Pipe(Graphics g,int x,int y,int u,int v,Color c,bool active=true){
- using(var pen=new Pen(active?c:C(0x405265),6)){g.DrawLine(pen,x,y,u,v);if(active){pen.Width=2;pen.Color=Color.White;pen.DashPattern=new float[]{4,14};pen.DashOffset=-frame*1.4f;g.DrawLine(pen,x,y,u,v);}}}
  Color Temp(double t){double a=Math.Max(0,Math.Min(1,(t-22)/12));return Color.FromArgb((int)(45+210*a),(int)(186-93*a),(int)(255-180*a));}
- Rectangle Box(int i){int n=Math.Min(count,8),w=636/n;return new Rectangle(22+i%n*w+(w-Math.Min(116,w-9))/2,190+i/8*210,Math.Min(116,w-9),122);}
  string Pressure(double v){return (us?v*psi:v).ToString(us?"0.00":"0.0");}
  void Draw(Graphics g){
  string[] head={"IT 热负荷  kW","供水  °C","回水  °C","总流量  m³/h","换热量  kW","总压差  kPa"};
  double[] data={load,sup,ret,total,heat,commonLoss};
  for(int i=0;i<head.Length;i++){int x=i*143;R(g,panel,x,0,138,90);T(g,head[i],x+9,11,mut,13);string number=i==1||i==2?TempNum(data[i]):i==3?FlowNum(data[i]):i==5?Pressure(data[i]):HeatNum(data[i]);T(g,number,x+10,35,i==1?Temp(sup):i==2?Temp(ret):i==5?mint:fg,number.Length>7?19:25,true);}
- R(g,panel,0,105,854,575);T(g,"二次侧并联回路",18,116,fg,17,true);
- T(g,"←  回水  "+TempNum(ret)+" °C",240,118,Temp(ret));T(g,"供水  "+TempNum(sup)+" °C  →",435,118,Temp(sup));
- bool run=total>0;Color hot=Temp(ret),cool=Temp(sup);
- int rows=count>8?2:1;
- for(int row=0;row<rows;row++){
- int y=166+210*row;
- Pipe(g,674,y,47,y,hot,run);Pipe(g,47,y+171,700,y+171,cool,run);
+ Plant(g);
  }
- Pipe(g,749,166,674,166,hot,run);if(rows==2){Pipe(g,674,166,674,376,hot,run);Pipe(g,700,337,700,547,cool,run);R(g,panel,668,331,12,12);Pipe(g,665,337,683,337,cool,run);}
- Pipe(g,700,rows==2?547:337,749,rows==2?547:337,cool,run);
- for(int i=0;i<count;i++){
- Unit a=units[i];Rectangle b=Box(i);int x=b.X,y=b.Y,w=b.Width;
- Pipe(g,x+w/2,y-24,x+w/2,y,hot,a.flowing);Pipe(g,x+w/2,y+122,x+w/2,y+147,Temp(a.t),a.flowing);
- R(g,i==selected.SelectedIndex?mint:C(0x456078),x,y,w,122);R(g,C(0x162e42),x+2,y+2,w-4,118);
- T(g,"CDU "+(i+1).ToString("00"),x+5,y+6,fg,13,true);
- for(int j=0;j<4;j++)R(g,a.flowing?Temp(ret+(a.t-ret)*j/3):mut,x+8,y+29+j*5,w-16,3);
- T(g,a.flowing?TempNum(a.t)+"°C":"停机",x+5,y+49,a.flowing?Temp(a.t):mut,14,true);
- T(g,a.flowing?FlowNum(a.q):"—",x+5,y+72,fg,14);
- T(g,"Δ "+Pressure(a.Delta(commonLoss)),x+4,y+95,mint,12,true);
- }
- int end=rows==2?570:365;
- R(g,C(0x486078),745,148,91,end-148);R(g,bg,748,151,85,end-154);
- for(int y=157;y<end-24;y+=22){R(g,C(0x21394c),753,y,75,18);for(int j=0;j<8;j++)R(g,bg,757+6*j,y+4,3,10);R(g,(frame/3+y)%5==0?fg:mint,816,y+6,6,5);}
- T(g,"IT  服务器",751,end+5,fg,15,true);
- if(rows==1){
- T(g,"服务器负载",26,406,mut);T(g,HeatNum(load)+" kW",26,434,fg,26,true);
- for(int i=0;i<50;i++)R(g,i<50*load/full?orange:C(0x284157),26+i*15,490,11,41);
- T(g,"一次侧入口  "+TempNum(room)+" °C       /       二次侧温差  "+((ret-sup)*(us?1.8:1)).ToString("0.0")+(us?" °F":" K"),25,555,mut);}
- R(g,C(0x263e51),20,611,814,1);
- T(g,!run?"无循环流量，热量在系统内累积":ret>=99.99?"已达到 100°C 模型上限":ret>45?"回水超过 45°C": "运行中  "+units.Take(count).Count(a=>a.flowing)+" / "+count+" 台",20,631,!run||ret>45?orange:mint,16,true);
- T(g,"机柜读数   °C   /   m³/h   /   ΔP kPa",503,632,mut,15);
- }
- void TrendUI(){
- var p=pages[1];L(p,0,0,280,"  数据点  /  拖入图表或双击").ForeColor=mint;
- points=List(p,0,37,280,642);Drag(points,i=>points.Items[i].ToString());points.DoubleClick+=(o,e)=>{if(points.SelectedItem!=null)AddLine(points.SelectedItem.ToString());};
- L(p,300,0,530,"  最近 300 仿真秒   ·   各曲线独立纵轴   ·   点击 × 移除");
- B(p,843,0,144,"导出 CSV",Export);B(p,997,0,163,"清空曲线",()=>lines.Clear());
- trend=Put(p,new Surface{AllowDrop=true},300,46,860,634);
- trend.DragEnter+=(o,e)=>e.Effect=e.Data.GetDataPresent(typeof(string))?DragDropEffects.Copy:DragDropEffects.None;
- trend.DragDrop+=(o,e)=>{var k=(string)e.Data.GetData(typeof(string));if(points.Items.Contains(k))AddLine(k);};
- trend.MouseDown+=(o,e)=>{if(lines.Count>0&&e.X>815){int i=e.Y/(600/lines.Count);if(i<lines.Count)lines.RemoveAt(i);}};
- trend.Paint+=(o,e)=>{
- var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
- if(lines.Count==0){T(g,"从左侧拖入数据点",318,277,mut,22);return;}
- int h=600/lines.Count;
- for(int i=0;i<lines.Count;i++){
- string k=lines[i];int y=i*h;Color c=new[]{blue,orange,mint,Color.Plum,Color.Gold,Color.LightPink}[i];
- T(g,k,14,y+6,c,15,true);T(g,"×",825,y+1,mut,22);
- if(!hist.ContainsKey(k))continue;var a=hist[k].Select(v=>ConvertValue(k,v)).ToList();var good=a.Where(v=>!double.IsNaN(v));if(!good.Any()){T(g,"暂无读数",642,y+6,mut);continue;}
- double min=good.Min(),max=good.Max(),margin=Math.Max(.1,(max-min)*.1);min-=margin;max+=margin;
- T(g,double.IsNaN(a.Last())?"—":a.Last().ToString("0.00"),630,y+4,c,18,true);
- T(g,max.ToString("0.0"),8,y+29,mut,12);T(g,min.ToString("0.0"),8,y+h-26,mut,12);
- for(int j=0;j<=5;j++)R(g,C(0x263f52),80+j*150,y+33,1,h-44);
- R(g,C(0x294259),80,y+h-11,751,1);
- PointF? last=null;using(var pen=new Pen(c,2)){
- for(int j=0;j<a.Count;j++){if(double.IsNaN(a[j])){last=null;continue;}
- var pt=new PointF(830-(a.Count-1-j)*750f/299,y+h-11-(float)((a[j]-min)/(max-min))*(h-44));if(last.HasValue)g.DrawLine(pen,last.Value,pt);else R(g,c,pt.X-2,pt.Y-2,4,4);last=pt;}}
- }
- for(int i=0;i<=5;i++)T(g,i==5?"现在":"−"+(299-i*60)+" s",62+150*i,607,mut,13);
- };}
- void Export(){using(var d=new SaveFileDialog{Filter="CSV|*.csv",FileName="FlowLab.csv"})if(d.ShowDialog()==DialogResult.OK)try{
- var rows=new List<string>{"sec,"+string.Join(",",lines.Select(U))};
- int n=Math.Min(300,sec);for(int i=n;i>0;i--)rows.Add((sec-i)+","+string.Join(",",lines.Select(k=>{List<double> a;if(!hist.TryGetValue(k,out a)||a.Count<i||double.IsNaN(a[a.Count-i]))return "";return ConvertValue(k,a[a.Count-i]).ToString("0.000",CultureInfo.InvariantCulture);})));
- File.WriteAllLines(d.FileName,rows,System.Text.Encoding.UTF8);
- }catch(Exception e){MessageBox.Show(e.Message);}}
-
  Label info,reading;
  ComboBox net;CheckBox exclusive;string diagnostic="请先搜索设备。";
  ComboBox NetworkBox(Control p,int x,int y,int w){
@@ -311,12 +244,14 @@ partial class App:Form{
  var a=new App();
  if(args.Contains("--test")){a.Test();return;}Application.Run(a);}
  void Test(){
- Show();for(int i=1;i<=16;i++){num.Value=i;Step(.1);if(total<=0||sup>ret||all.Count!=sys.Length+Signals(0,units[0].device).Count*i)throw new Exception("model");}
+ Show();for(int i=1;i<=16;i++){num.Value=i;Step(.1);for(int j=0;j<i;j++){var v=Cabinet(j);foreach(var pt in new[]{v.P(CW/2,0,CH/2),v.P(CW/2,CD/2,CH),v.P(CW,CD/2,CH/2)})if(Pick(Point.Round(pt))!=j)throw new Exception("hit "+i+"/"+j);}
+ if(i==4||i==1||i==8||i==9||i==16){using(var bmp=new Bitmap(854,680)){using(var g=Graphics.FromImage(bmp)){g.Clear(bg);Draw(g);}bmp.Save("bank"+i+".png");}}
+if(total<=0||sup>ret||all.Count!=sys.Length+Signals(0,units[0].device).Count*i)throw new Exception("model");}
  for(int i=0;i<320;i++){slider.Value=i<80?30:i<160?95:i<220?45:85;Step(1);Sample();}selected.SelectedIndex=3;if(!choose.Text.Contains("04"))throw new Exception("unit selection");
- if(hist[S(1)].Count!=300)throw new Exception("history");
+ if(sec<321||hist.First!=0)throw new Exception("history");
  Demo();Pair(4,(PointRef)remote.Items[2]);for(int j=0;j<25;j++){Application.DoEvents();System.Threading.Thread.Sleep(10);}
  if(live.ContainsKey(S(4)))throw new Exception("sensor read");
- DeviceTest();ExtraTests();for(int j=0;j<9;j++){if(j==8){Toggle(true);Toggle(false);SetGroup(1);}if(j==4){Toggle(true);Toggle(false);SetGroup(2);}ShowPage(j==8?3:j%4);Application.DoEvents();using(var b=new Bitmap(1200,764)){Controls[0].DrawToBitmap(b,new Rectangle(0,0,1200,764));b.Save("screen"+j+".png");}}
+ DeviceTest();ExtraTests();testZoom=true;Enlarge();testZoom=false;for(int j=0;j<9;j++){if(j==8){Toggle(true);Toggle(false);SetGroup(1);}if(j==4){Toggle(true);Toggle(false);SetGroup(2);}ShowPage(j==8?3:j%4);while(painting){Application.DoEvents();System.Threading.Thread.Sleep(2);}Application.DoEvents();using(var b=new Bitmap(1200,764)){Controls[0].DrawToBitmap(b,new Rectangle(0,0,1200,764));b.Save("screen"+j+".png");}}
  Toggle(true);Toggle(false);if(Math.Abs(ConvertValue("°C",0)-32)>.0001||Math.Abs(ConvertValue("kPa",100)-14.50377)>.001||Math.Abs(Input(cold)-22)>.001||Math.Abs(Input(diam)-100)>.001||Math.Abs(Input(ua)-110)>.001||!maps.ContainsKey(S(4)))throw new Exception("conversion");
  Toggle(false);Toggle(true);if(full!=3000||inlet!=22)throw new Exception("roundtrip");
  File.WriteAllText("passed.txt",total+" "+sup+" "+ret);Close();}

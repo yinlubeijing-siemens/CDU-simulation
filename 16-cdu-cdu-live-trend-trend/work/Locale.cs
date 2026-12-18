@@ -138,7 +138,10 @@ IT  服务器|IT racks
 回水超过 113°F|Return above 113°F
 机柜读数为出水温度与流量|CDU outlet temperature & flow
 数据点  /  拖入图表或双击|Points  /  Drag or double-click
-最近 300 仿真秒   ·   各曲线独立纵轴   ·   点击 × 移除|Last 300 s   ·   Independent axes   ·   Click × to remove
+实时|Live
+回看|History
+每秒采样   ·   7 天循环存储|1 s samples   ·   7-day rolling log
+导出中…|Exporting…
 导出 CSV|Export CSV
 清空曲线|Clear chart
 从左侧拖入数据点|Drag points here
