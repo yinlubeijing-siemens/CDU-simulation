@@ -12,7 +12,7 @@ partial class Bac{
  public static bool Writable(PointRef a){uint t=a.id>>22;return t==1||t==2||t==4||t==5;}
  public static bool Binary(PointRef a){return (a.id>>22)>=3;}
  public double? Value(PointRef a,double wave){
- if(a.ep==null)return a.demoValue??new[]{25+wave,34+2*wave,1800+600*wave,45+3*wave,0,0,65,0,1,0,0,0}[a.demoIndex];
+ if(a.ep==null)return a.demoValue??new[]{25+wave,34+2*wave,1800+600*wave,45+3*wave,0,0,65,0,1,0,0,0,1,80,90,1}[a.demoIndex];
  object v=Read(a,85);
  if(v==null||v is string||!(Math.Abs(Convert.ToDouble(v))<1e12))return null;
  return Convert.ToDouble(v);
@@ -56,7 +56,7 @@ partial class App{
  string ActiveKey(){int i=targets.SelectedIndex;return i<0||i>=all.Count?null:all[i];}
  bool BitPoint(string k){return k.EndsWith("故障")||k.EndsWith("报警")||k.EndsWith("启停指令")||k.EndsWith("运行反馈")||k.EndsWith("机组运行");}
  List<PointRef> Mock(int n){
- string[] names={"AI 1   供水温度 °C","AI 2   回水温度 °C","AV 3   IT 热负荷 kW","AI 4   流量 m³/h","AV 5   供水温度 °C","BV 6   水泵 1 运行反馈","AV 7   一次调节阀 开度指令 %","AV 8   回水温度 °C","BV 9   水泵 1 启停指令","AV 10   供水温度 3 °C","AV 11   开度反馈 %","AV 12   流量 m³/h"};
+ string[] names={"AI 1   供水温度 °C","AI 2   回水温度 °C","AV 3   IT 热负荷 kW","AI 4   流量 m³/h","AV 5   供水温度 °C","BV 6   水泵 1 运行反馈","AV 7   一次调节阀 开度指令 %","AV 8   回水温度 °C","BV 9   水泵 1 启停指令","AV 10   供水温度 3 °C","AV 11   开度反馈 %","AV 12   流量 m³/h","BV 13   机组运行","AV 14   水泵 1 频率指令 %","AV 15   水泵 2 频率指令 %","BV 16   水泵 2 启停指令"};
  return names.Select((s,j)=>new PointRef{name="Demo "+(n+1)+" / "+s,dev=(uint)(1001+n),demoIndex=j,id=(uint)(((s.StartsWith("AV")?2:s.StartsWith("BV")?5:0)<<22)+j+1)}).ToList();
  }
  void LoadDemo(){
@@ -149,7 +149,7 @@ partial class App{
  }
  }
  void ExtraTests(){
- var a=units[0];Step(0);double orig=a.q;a.dr=50;Step(0);if(a.q>=orig)throw new Exception("return pipe");a.dr=100;
+ var a=units[0];Step(0);double orig=a.q;a.d=50;Step(0);if(a.q>=orig)throw new Exception("return pipe");a.d=100;
  headerS=150;Step(0);if(a.q>=orig)throw new Exception("main");headerS=300;
  a.u=1;Step(0);double low=a.h;a.u=110;Step(0);if(a.h<=low)throw new Exception("UA");
  var k=Prefix(0)+"二次供水温度 1  °C";var dest=Prefix(1)+"二次供水温度 1  °C";
@@ -158,14 +158,22 @@ partial class App{
  string valve=Prefix(0)+"一次调节阀  开度指令 %";
  Pair(all.IndexOf(command),(PointRef)remote.Items[8]);
  Pair(all.IndexOf(valve),(PointRef)remote.Items[6]);
+ string unitKey=Prefix(0)+"机组运行",speedKey=Prefix(0)+"水泵 1  频率指令 %";
+ Pair(all.IndexOf(unitKey),(PointRef)remote.Items[12]);Pair(all.IndexOf(speedKey),(PointRef)remote.Items[13]);
  var plan=Plan(1,Mock(1));Install(plan);
- if(Command(dest)||maps[dest].dev!=1002||plan.Count!=3||Plan(1,Mock(1)).Any(r=>r.point!=null))throw new Exception("template");
+ if(Command(dest)||maps[dest].dev!=1002||plan.Count!=5||Plan(1,Mock(1)).Any(r=>r.point!=null))throw new Exception("template");
  using(var b=new Bac()){b.Write(p,vals[k]);if(b.Value(p,0)!=vals[k])throw new Exception("demo write");b.Write(p,null);}
  testWizard=true;Template();testWizard=false;
- if(!maps.ContainsKey(Prefix(15)+"二次供水温度 1  °C")||maps.Count!=50)throw new Exception("wizard");
+ if(!maps.ContainsKey(Prefix(15)+"二次供水温度 1  °C")||maps.Count!=82)throw new Exception("wizard");
  if(Compatible(k,(PointRef)remote.Items[0]))throw new Exception("AI");
  WaitCycle();maps[command].demoValue=0;Poll();WaitCycle();if(units[0].q!=0||units[0].Percent(0)!=65)throw new Exception("commands");
  maps[command].demoValue=1;Poll();WaitCycle();if(units[0].q<=0||live.ContainsKey(k))throw new Exception("wrong direction");
+ maps[unitKey].demoValue=0;Poll();WaitCycle();if(a.q!=0||a.Enabled)throw new Exception("unit off");
+ maps[unitKey].demoValue=1;maps[speedKey].demoValue=0;Poll();WaitCycle();if(a.q!=0||a.Power!=0)throw new Exception("zero speed");
+ maps[speedKey].demoValue=50;Poll();WaitCycle();double half=a.q;if(half<=0||Math.Abs(a.Power-a.p/8)>.001)throw new Exception("half speed");
+ maps[speedKey].demoValue=100;Poll();WaitCycle();if(a.q<=half||Math.Abs(a.Power-a.p)>.001)throw new Exception("full speed");
+ if(commonLoss<=0||Math.Abs(a.Delta(commonLoss)-(vals[Prefix(0)+"二次供水压力 1  kPa"]-vals[Prefix(0)+"二次回水压力 1  kPa"]))>.001)throw new Exception("dp");
+ if(all.Any(z=>z.Contains("Hz")||z.Contains("泵1进水温度")||z.Contains("泵2回水温度")))throw new Exception("removed point");
  StartSync();WaitCycle();if(!live.ContainsKey(k)||p.demoValue!=live[k]||maps[command].demoValue!=1||maps[valve].demoValue!=null)throw new Exception("sensor output");
  targets.SelectedIndex=all.IndexOf(k);targets.TopIndex=all.IndexOf(k)-2;
  }

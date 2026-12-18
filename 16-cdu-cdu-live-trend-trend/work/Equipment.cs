@@ -5,39 +5,44 @@ using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 partial class Unit{
- public int[] device={1,1,1,1,1,1,1,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1};
+ public int[] device={1,1,1,1,1,1,1,0,0,1,1,0,1,1,1,1,1,1,1,1,1};
  public bool[] motors={true,true};
  public double[] opening={100,100};
- public double?[] commands=new double?[4];
+ public double?[] commands=new double?[7];
+ public double[] manualSpeed={100,100};
+ public double Speed(int n){return commands[4+n]??manualSpeed[n];}
+ public bool Enabled{get{return commands[6].HasValue?commands[6]==1:on;}}
+ public double PumpPower(int n){return Running(n)?p*Math.Pow(Speed(n)/100,3):0;}
+ public double Delta(double common){return flowing?PipeK*q*q/1600+common:0;}
  public bool Request(int i){return commands[i].HasValue?commands[i].Value==1:motors[i];}
  public double Percent(int i){return commands[2+i]??opening[i];}
- public bool Running(int i){return on&&i<device[9]&&Request(i);}
- public double Power{get{return p*((Running(0)?1:0)+(Running(1)?1:0));}}
+ public bool Running(int i){return Enabled&&i<device[9]&&Request(i)&&Speed(i)>0;}
+ public double Power{get{return PumpPower(0)+PumpPower(1);}}
  public bool flowing{get{return q>0;}}
  public double Valve(int n){return device[10+n]>0?Percent(n)/100:1;}
 }
 partial class App{
- string[] equipment={"二次供水温度","二次回水温度","二次供水压力","二次回水压力","二次流量","过滤器进水压力","一次供水温度","供回水压差","漏液检测","循环水泵","一次调节阀","二次隔离阀","一次回水温度","一次供水压力","一次回水压力","一次流量","过滤器回水压力","泵1进水温度","泵1回水温度","泵1进水压力","泵1回水压力","泵2进水温度","泵2回水温度","泵2进水压力","泵2回水压力"};
- string[] measure={"°C","°C","kPa","kPa","m³/h","kPa","°C","kPa","报警","","","","°C","kPa","kPa","m³/h","kPa","°C","°C","kPa","kPa","°C","°C","kPa","kPa"};
+ string[] equipment={"二次供水温度","二次回水温度","二次供水压力","二次回水压力","二次流量","过滤器进水压力","一次供水温度","供回水压差","漏液检测","循环水泵","一次调节阀","二次隔离阀","一次回水温度","一次供水压力","一次回水压力","一次流量","过滤器回水压力","泵1进水压力","泵1回水压力","泵2进水压力","泵2回水压力"};
+ string[] measure={"°C","°C","kPa","kPa","m³/h","kPa","°C","kPa","报警","","","","°C","kPa","kPa","m³/h","kPa","kPa","kPa","kPa","kPa"};
  string Prefix(int i){return "CDU "+(i+1).ToString("00")+"   ";}
  Dictionary<string,double> Signals(int i,int[] cfg){
  var a=units[i];var d=new Dictionary<string,double>();string prefix=Prefix(i);
  double loss=a.f*a.q*a.q/1600,dp=a.flowing?a.Power*.7*3600/a.q:0;
- double primary=a.on?a.u*a.Valve(0)/1.163:0;
+ double primary=a.Enabled?a.u*a.Valve(0)/1.163:0;
  double priReturn=primary>0?room+a.h/(1.163*primary):double.NaN;
  double supply=a.flowing?a.t:double.NaN;
- double pipe=a.flowing?a.PipeK*a.q*a.q/1600+commonLoss:0;
+ double pipe=a.Delta(commonLoss);
  double[] data={supply,a.flowing?ret:double.NaN,150+loss+pipe,150+loss,a.q,150+loss,room,pipe,0,0,0,0,priReturn,300,200,primary,150};
-  d[prefix+"机组运行"]=a.flowing?1:0;d[prefix+"换热量  kW"]=a.h;
+  d[prefix+"机组运行"]=a.Enabled?1:0;d[prefix+"换热量  kW"]=a.h;
  foreach(int j in new[]{6,12,13,14,15,0,1,2,3,4,7,5,16,8})for(int n=1;n<=cfg[j];n++)d[prefix+equipment[j]+" "+n+"  "+measure[j]]=data[j];
  for(int n=0;n<cfg[9];n++){
  string id=prefix+"水泵 "+(n+1)+"  ";
  bool run=a.Running(n);
- for(int z=0;z<4;z++){
- int j=17+n*4+z;double value=!run||!a.flowing?double.NaN:z<2?supply:z==2?150:150+dp;
+ for(int z=0;z<2;z++){
+ int j=17+n*2+z;double value=!run||!a.flowing?double.NaN:z==0?150:150+dp;
  for(int m=1;m<=cfg[j];m++)d[prefix+equipment[j]+" "+m+"  "+measure[j]]=value;
  }
- d[id+"启停指令"]=a.Request(n)?1:0;d[id+"运行反馈"]=run?1:0;d[id+"频率 Hz"]=run?50:0;d[id+"功率 kW"]=run?a.p:0;d[id+"故障"]=0;
+ d[id+"启停指令"]=a.Request(n)?1:0;d[id+"运行反馈"]=run?1:0;d[id+"频率指令 %"]=a.Speed(n);d[id+"功率 kW"]=a.PumpPower(n);d[id+"故障"]=0;
  }
  for(int j=0;j<2;j++)if(cfg[10+j]>0){
  string id=prefix+equipment[10+j]+"  ";
@@ -46,13 +51,13 @@ partial class App{
  return d;
  }
  Panel details;Label title,preview,caption;Surface diagram;ListBox detailList;
- NumericUpDown[] counts=new NumericUpDown[25],position=new NumericUpDown[2];
+ NumericUpDown[] speedBox=new NumericUpDown[2],counts=new NumericUpDown[21],position=new NumericUpDown[2];
  CheckBox[] motors=new CheckBox[2];CheckBox master;Button commit;
  bool filling;int current;
  int[] Draft(){return counts.Select(x=>(int)x.Value).ToArray();}
  void Preview(){
  if(filling)return;
- for(int j=17;j<25;j++)counts[j].Enabled=counts[9].Value>=(j<21?1:2);
+ for(int j=17;j<21;j++)counts[j].Enabled=counts[9].Value>=(j<19?1:2);
  bool dirty=!Draft().SequenceEqual(units[current].device);
  preview.Text="配置后共 "+Signals(current,Draft()).Count+" 个点"+(dirty?"  ·  待应用":"  ·  已生效");
  commit.Enabled=dirty;commit.BackColor=dirty?C(0x107364):C(0x233c50);
@@ -62,10 +67,10 @@ partial class App{
  }
  void OpenDetail(int i){
  current=i;selected.SelectedIndex=i;filling=true;var a=units[i];
- title.Text="CDU "+(i+1).ToString("00")+"   /   机组详情";master.Checked=a.on;
+ title.Text="CDU "+(i+1).ToString("00")+"   /   机组详情";master.Checked=a.Enabled;master.AutoCheck=!a.commands[6].HasValue;
  for(int j=0;j<counts.Length;j++)counts[j].Value=a.device[j];
  for(int j=0;j<2;j++){
- motors[j].Checked=a.motors[j];motors[j].Visible=j<a.device[9];
+ speedBox[j].Value=(decimal)a.Speed(j);speedBox[j].Enabled=j<a.device[9]&&!a.commands[4+j].HasValue;motors[j].Checked=a.Request(j);motors[j].Visible=j<a.device[9];
  position[j].Value=(decimal)a.opening[j];position[j].Enabled=a.device[10+j]>0;
  }
  filling=false;Preview();detailList.Items.Clear();detailList.Items.AddRange(all.Where(k=>k.StartsWith(Prefix(i))).ToArray());
@@ -82,20 +87,21 @@ partial class App{
  SaveDevices(c,count);
  }
  int[] Upgrade(int[] old){
+ if(old.Length==25)return old.Take(17).Concat(new[]{old[19],old[20],old[23],old[24]}).ToArray();
  if(old.Length!=12)throw new FormatException();
- var v=new int[25];Array.Copy(old,v,12);v[16]=old[5];return v;
+ var v=new int[21];Array.Copy(old,v,12);v[16]=old[5];return v;
  }
  void FileConfig(bool save){
  if(commit.Enabled){MessageBox.Show(english?"Apply or revert the pending configuration first.":"请先应用设备配置，或将数量恢复到已生效的值。");return;}
  using(FileDialog f=save?(FileDialog)new SaveFileDialog():new OpenFileDialog()){
  f.Filter=english?"FlowLab configuration|*.cdu":"FlowLab 设备配置|*.cdu";f.FileName="FlowLab.cdu";if(f.ShowDialog()!=DialogResult.OK)return;
  try{
- if(save){File.WriteAllLines(f.FileName,new[]{"FlowLab-2",count.ToString()}.Concat(units.Select(a=>string.Join(",",a.device))));preview.Text="已导出已生效的设备清单";return;}
- var ls=File.ReadAllLines(f.FileName);if(ls.Length!=18||(ls[0]!="FlowLab-1"&&ls[0]!="FlowLab-2"))throw new FormatException();
+ if(save){File.WriteAllLines(f.FileName,new[]{"FlowLab-3",count.ToString()}.Concat(units.Select(a=>string.Join(",",a.device))));preview.Text="已导出已生效的设备清单";return;}
+ var ls=File.ReadAllLines(f.FileName);if(ls.Length!=18||(ls[0]!="FlowLab-1"&&ls[0]!="FlowLab-2"&&ls[0]!="FlowLab-3"))throw new FormatException();
  int n=int.Parse(ls[1]);if(n<1||n>16)throw new FormatException();
  var configs=ls.Skip(2).Select(l=>l.Split(',').Select(int.Parse).ToArray()).ToArray();
- if(ls[0]=="FlowLab-1")configs=configs.Select(Upgrade).ToArray();
- foreach(var c in configs)if(c.Length!=25||c.Where((v,j)=>v<0||v>counts[j].Maximum).Any())throw new FormatException();
+ if(ls[0]!="FlowLab-3")configs=configs.Select(Upgrade).ToArray();
+ foreach(var c in configs)if(c.Length!=21||c.Where((v,j)=>v<0||v>counts[j].Maximum).Any())throw new FormatException();
  SaveDevices(configs,n);
  }catch(Exception ex){MessageBox.Show((english?"Configuration file error. ":"设备配置文件读写失败。")+ex.Message);}
  }}
@@ -111,7 +117,7 @@ partial class App{
  B(details,862,0,143,"导入设备清单",()=>FileConfig(false));B(details,1015,0,145,"导出设备清单",()=>FileConfig(true));
  var left=Put(details,new Panel(),0,51,278,629);
  L(left,16,10,245,"设备配置    /    0 表示不安装").ForeColor=mint;
- int[][] groups={new[]{6,12,13,14,15,10},new[]{0,1,2,3,4,7,5,16,8,11},new[]{9,17,18,19,20,21,22,23,24}};
+ int[][] groups={new[]{6,12,13,14,15,10},new[]{0,1,2,3,4,7,5,16,8,11},new[]{9,17,18,19,20}};
  for(int t=0;t<3;t++){
  int idx=t;groupButtons[t]=B(left,new[]{8,94,196}[t],46,new[]{82,98,74}[t],new[]{"一次侧","二次侧","水泵"}[t],()=>SetGroup(idx));
  groupsUI[t]=Put(left,new Panel(),0,89,278,408);
@@ -120,6 +126,10 @@ partial class App{
  counts[j]=Put(p,new NumericUpDown{Minimum=0,Maximum=j==9?2:j==10||j==11?1:3,BorderStyle=BorderStyle.FixedSingle},197,y+1,65,29,"0");
  counts[j].ValueChanged+=(o,e)=>Preview();}
  }
+ L(groupsUI[2],12,217,258,"手动频率   /   BACnet 指令优先").ForeColor=mint;
+ for(int j=0;j<2;j++){int n=j;
+ speedBox[j]=N(groupsUI[2],12,261+44*j,"水泵 "+(j+1)+"  %",0,100,100,1);
+ speedBox[j].ValueChanged+=(o,e)=>{if(!filling)units[current].manualSpeed[n]=(double)speedBox[n].Value;};}
  SetGroup(0);
  preview=L(left,16,499,254,"");preview.ForeColor=orange;
  commit=B(left,14,540,249,"应用到当前 CDU",()=>ApplyDevices(false));
@@ -167,14 +177,14 @@ partial class App{
  int y=a.device[9]==1?276:249+54*j;bool active=run&&a.Running(j);
  Pipe(g,285,276,285,y,blue,active);Pipe(g,285,y,125,y,blue,active);Pipe(g,125,y,125,276,blue,active);
  using(var b=new SolidBrush(active?C(0x107364):C(0x384d5a)))g.FillEllipse(b,182,y-21,42,42);
- T(g,"P"+(j+1),193,y-11,fg,15,true);
+ T(g,"P"+(j+1),193,y-11,fg,15,true);T(g,a.Speed(j).ToString("0.#")+"%",290,y-11,active?mint:mut,13,true);
  }
  if(a.device[9]==0)T(g,"未配置水泵",132,265,orange);
  R(g,C(0x284157),16,337,363,1);T(g,FlowNum(a.q)+" m³/h",10,350,blue,15,true);T(g,HeatNum(a.h)+" kW",126,350,fg,15,true);T(g,"泵 "+PumpNum(a.Power)+PumpU(),275,351,mut,13);
  }
  void DeviceTest(){
- var legacy=Upgrade(new[]{1,1,1,1,1,3,2,0,0,1,1,0});if(legacy[16]!=3||legacy[6]!=2||legacy.Length!=25)throw new Exception("legacy");
- var baseConfig=units.Select(a=>a.device).ToArray();var max=counts.Select(c=>(int)c.Maximum).ToArray();SaveDevices(units.Select(a=>max).ToArray(),16);Sample();if(all.Count!=1349||all.Distinct().Count()!=1349)throw new Exception("maximum points");SaveDevices(baseConfig,16);
+ var legacy=Upgrade(new[]{1,1,1,1,1,3,2,0,0,1,1,0});var old=Upgrade(Enumerable.Range(0,25).ToArray());if(old[17]!=19||old[20]!=24)throw new Exception("v2");if(legacy[16]!=3||legacy[6]!=2||legacy.Length!=21)throw new Exception("legacy");
+ var baseConfig=units.Select(a=>a.device).ToArray();var max=counts.Select(c=>(int)c.Maximum).ToArray();SaveDevices(units.Select(a=>max).ToArray(),16);Sample();if(all.Count!=1158||all.Distinct().Count()!=1158)throw new Exception("maximum points");SaveDevices(baseConfig,16);
  OpenDetail(3);counts[0].Value=3;counts[9].Value=2;counts[11].Value=1;ApplyDevices(false);
  if(units[0].device[0]!=1||units[3].device[0]!=3||units[3].Power!=6)throw new Exception("device configuration");
  var key=Prefix(3)+"二次供水温度 3  °C";if(!all.Contains(key)||!vals.ContainsKey(key))throw new Exception("sensor");

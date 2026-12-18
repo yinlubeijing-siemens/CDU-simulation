@@ -9,10 +9,10 @@ using System.Threading.Tasks;
 using System.Globalization;
 class Surface:Panel{public Surface(){DoubleBuffered=true;ResizeRedraw=true;}}
 partial class Unit{
- public double d=100,dr=100,p=3,u=110,f=25,q,h,t=25;
+ public double d=100,p=3,u=110,f=25,q,h,t=25;
  public bool on=true;
 
- public double PipeK{get{return 15*(Math.Pow(100/d,5)+Math.Pow(100/dr,5));}}
+ public double PipeK{get{return 30*Math.Pow(100/d,5);}}
  public double Flow(double common){
  double lo=0,hi=400,v=Valve(1),power=Power*.7*3600;
  if(power==0||v<=0)return 0;
@@ -32,7 +32,7 @@ partial class App:Form{
  bool paused,busy,polling,editing;
  string[] keys={"供水温度","回水温度","支路流量","换热量","泵功率","过滤压降"};
  string[] dims={"°C","°C","m³/h","kW","kW","kPa"};
- string[] sys={"总供水温度","总回水温度","总流量","总换热量","IT 热负荷"};
+ string[] sys={"总供水温度","总回水温度","总流量","总换热量","IT 热负荷","总供回水压差"};
  Dictionary<string,double> vals=new Dictionary<string,double>();
  Dictionary<string,List<double>> hist=new Dictionary<string,List<double>>();
  Dictionary<string,PointRef> maps=new Dictionary<string,PointRef>();
@@ -42,11 +42,11 @@ partial class App:Form{
  static Color C(int v){return Color.FromArgb(255,Color.FromArgb(v));}
  Panel[] pages=new Panel[3]; Button[] tabs=new Button[3];
  Surface graph,trend;
- double headerS=300,headerR=300,commonLoss;
- NumericUpDown backDia,mainS,mainR,num,rating,cold,diam,pump,ua,filter,port;
+ double headerS=300,commonLoss;
+ NumericUpDown mainS,num,rating,cold,diam,pump,ua,filter,port;
  ComboBox selected,devices;Button choose;
  ListBox points,remote,targets;
- Label status,percent,link;
+ Label selectedDP,status,percent,link;
  TextBox ip;
  CheckBox enabled;
  TrackBar slider;
@@ -79,7 +79,7 @@ partial class App:Form{
  List<string> all=new List<string>();
  void ChangeCount(){
  StopSync();count=(int)num.Value;var before=all.ToArray();int old=selected.SelectedIndex;selected.Items.Clear();all.Clear();
- for(int j=0;j<5;j++)all.Add(S(j));
+ for(int j=0;j<sys.Length;j++)all.Add(S(j));
  for(int i=0;i<count;i++){selected.Items.Add("CDU "+(i+1).ToString("00"));all.AddRange(Signals(i,units[i].device).Keys);}
  foreach(var k in before.Except(all)){hist.Remove(k);hist.Remove(Ext(k));vals.Remove(k);}
  selected.SelectedIndex=Math.Max(0,Math.Min(count-1,old));
@@ -95,13 +95,13 @@ partial class App:Form{
  link.Text="已配对  "+maps.Count+"   ·   选中右侧行查看读数";
  }
  void SelectUnit(){
- int i=selected.SelectedIndex;if(i<0)return;choose.Text="CDU "+(i+1).ToString("00")+"   ▾";editing=true;Unit a=units[i];SetBranch(a);enabled.Checked=a.on;editing=false;}
- void Apply(Unit a){a.d=Input(diam);a.dr=Input(backDia);a.p=Input(pump);a.u=Input(ua);a.f=Input(filter);a.on=enabled.Checked;}
+ int i=selected.SelectedIndex;if(i<0)return;choose.Text="CDU "+(i+1).ToString("00")+"   ▾";editing=true;Unit a=units[i];SetBranch(a);enabled.AutoCheck=!a.commands[6].HasValue;enabled.Checked=a.Enabled;editing=false;UpdateDP();}
+ void Apply(Unit a){a.d=Input(diam);a.p=Input(pump);a.u=Input(ua);a.f=Input(filter);if(enabled.AutoCheck)a.on=enabled.Checked;}
  void Step(double dt){
  room=inlet;load=full*slider.Value/100;
  ApplyCommands();
  total=heat=0;double power=0;
- double kMain=8*(Math.Pow(300/headerS,5)+Math.Pow(300/headerR,5))/(400*400);
+ double kMain=16*Math.Pow(300/headerS,5)/(400*400);
  double lo=0,hi=count*400;
  for(int j=0;j<30;j++){
  double flow=(lo+hi)*.5,loss=kMain*flow*flow,sum=0;
@@ -113,8 +113,8 @@ partial class App:Form{
  var a=units[i];a.Calc(ret,room,commonLoss);total+=a.q;heat+=a.h;power+=a.Power;
  foreach(var kv in Signals(i,a.device))vals[kv.Key]=kv.Value;}
  sup=total>0?ret-heat/(1.163*total):ret;
- double[] sums={sup,ret,total,heat,load};for(int j=0;j<5;j++)vals[S(j)]=sums[j];
- ret=Math.Min(100,ret+dt*(load+power-heat)/20900);
+ double[] sums={sup,ret,total,heat,load,commonLoss};for(int j=0;j<sys.Length;j++)vals[S(j)]=sums[j];
+ UpdateDP();ret=Math.Min(100,ret+dt*(load+power-heat)/20900);
  }
  void Sample(){
  foreach(string k in all.Concat(maps.Keys.Select(Ext))){
@@ -140,22 +140,21 @@ partial class App:Form{
  cold=N(side,18,136,"一次侧入口  °C",5,45,22,1);
  cold.ValueChanged+=(o,e)=>{if(!editing)inlet=Input(cold);};rating.ValueChanged+=(o,e)=>{if(!editing)full=Input(rating);};
  num=N(side,18,173,"并联台数",1,16,4);
- mainS=N(side,18,211,"供水总管  mm",50,1600,300);
- mainR=N(side,18,247,"回水总管  mm",50,1600,300);
- mainS.ValueChanged+=(o,e)=>{if(!editing)headerS=Input(mainS);};mainR.ValueChanged+=(o,e)=>{if(!editing)headerR=Input(mainR);};
- L(side,18,284,260,"支路参数    /    点击机柜看详情").ForeColor=mint;
- selected=Combo(side,18,278,145);selected.Visible=false;choose=B(side,18,316,145,"CDU 01  ▾",()=>{var menu=new ContextMenuStrip();for(int j=0;j<count;j++){int n=j;menu.Items.Add(selected.Items[j].ToString(),null,(o,e)=>selected.SelectedIndex=n);}menu.Show(choose,0,choose.Height);});enabled=Put(side,new CheckBox(),182,318,95,30,"运行");
- diam=N(side,18,359,"供水管径  mm",25,400,100);
- backDia=N(side,18,396,"回水管径  mm",25,400,100);
- pump=N(side,18,433,"单泵功率  kW",1,100,3,1);
- ua=N(side,18,470,"换热 UA  kW/K",1,2000,110);
- filter=N(side,18,507,"过滤器 Δp  kPa",0,500,25,1);
- L(side,18,539,260,"压降基准流量为 40 m³/h");
+ mainS=N(side,18,211,"总管管径  mm",50,1600,300);
+ mainS.ValueChanged+=(o,e)=>{if(!editing)headerS=Input(mainS);};
+ L(side,18,257,260,"支路参数    /    点击机柜看详情").ForeColor=mint;
+ selected=Combo(side,18,278,145);selected.Visible=false;choose=B(side,18,294,145,"CDU 01  ▾",()=>{var menu=new ContextMenuStrip();for(int j=0;j<count;j++){int n=j;menu.Items.Add(selected.Items[j].ToString(),null,(o,e)=>selected.SelectedIndex=n);}menu.Show(choose,0,choose.Height);});enabled=Put(side,new CheckBox(),182,296,95,30,"运行");
+ diam=N(side,18,342,"支管管径  mm",25,400,100);
+ pump=N(side,18,382,"单泵功率  kW",1,100,3,1);
+ ua=N(side,18,422,"换热 UA  kW/K",1,2000,110);
+ filter=N(side,18,462,"过滤器 Δp  kPa",0,500,25,1);
+ L(side,18,496,260,"压降基准流量为 40 m³/h");
+ selectedDP=L(side,18,531,259,"");selectedDP.ForeColor=mint;
  B(side,18,575,250,"将参数和启停应用到全部机组",()=>{for(int i=0;i<count;i++)Apply(units[i]);});
  B(side,18,625,250,"重置水温与趋势历史",()=>{ret=32;hist.Clear();sec=0;Step(0);Sample();});
  selected.SelectedIndexChanged+=(o,e)=>SelectUnit();
  EventHandler change=(o,e)=>{if(!editing&&selected.SelectedIndex>=0)Apply(units[selected.SelectedIndex]);};
- foreach(var x in new[]{diam,backDia,pump,ua,filter})x.ValueChanged+=change;enabled.CheckedChanged+=change;
+ foreach(var x in new[]{diam,pump,ua,filter})x.ValueChanged+=change;enabled.CheckedChanged+=change;
  graph.Cursor=Cursors.Hand;graph.MouseDown+=(o,e)=>{for(int i=0;i<count;i++)if(Box(i).Contains(e.Location))OpenDetail(i);};
  TrendUI();BacUI();num.ValueChanged+=(o,e)=>ChangeCount();ChangeCount();ShowPage(0);Step(0);Sample();lines.Add(S(0));lines.Add(S(1));
  var timer=new Timer{Interval=100};timer.Tick+=(o,e)=>{
@@ -165,7 +164,8 @@ partial class App:Form{
  };timer.Start();
  var poll=new Timer{Interval=2000};poll.Tick+=(o,e)=>Poll();poll.Start();
  }
- void ShowPage(int n){if(n!=3&&!LeaveDetail())return;details.Visible=n==3;page=n;for(int i=0;i<3;i++){pages[i].Visible=n==i;tabs[i].BackColor=n==i?C(0x11665f):panel;}}
+ void UpdateDP(){int n=selected.SelectedIndex;if(n>=0)selectedDP.Text="CDU "+(n+1).ToString("00")+"   ΔP    "+Pressure(units[n].Delta(commonLoss))+" kPa";}
+ void ShowPage(int n){if(n==0)UpdateDP();if(n!=3&&!LeaveDetail())return;details.Visible=n==3;page=n;for(int i=0;i<3;i++){pages[i].Visible=n==i;tabs[i].BackColor=n==i?C(0x11665f):panel;}}
 
  void R(Graphics g,Color c,float x,float y,float w,float h){using(var b=new SolidBrush(c))g.FillRectangle(b,x,y,w,h);}
  void T(Graphics g,string s,float x,float y,Color c,int size=15,bool bold=false){using(var b=new SolidBrush(c))using(var f=F(size,bold))g.DrawString(U(s),f,b,x,y);}
@@ -173,10 +173,11 @@ partial class App:Form{
  using(var pen=new Pen(active?c:C(0x405265),6)){g.DrawLine(pen,x,y,u,v);if(active){pen.Width=2;pen.Color=Color.White;pen.DashPattern=new float[]{4,14};pen.DashOffset=-frame*1.4f;g.DrawLine(pen,x,y,u,v);}}}
  Color Temp(double t){double a=Math.Max(0,Math.Min(1,(t-22)/12));return Color.FromArgb((int)(45+210*a),(int)(186-93*a),(int)(255-180*a));}
  Rectangle Box(int i){int n=Math.Min(count,8),w=636/n;return new Rectangle(22+i%n*w+(w-Math.Min(116,w-9))/2,190+i/8*210,Math.Min(116,w-9),122);}
+ string Pressure(double v){return (us?v*psi:v).ToString(us?"0.00":"0.0");}
  void Draw(Graphics g){
- string[] head={"IT 热负荷  kW","供水  °C","回水  °C","总流量  m³/h","换热量  kW"};
- double[] data={load,sup,ret,total,heat};
- for(int i=0;i<5;i++){int x=i*172;R(g,panel,x,0,165,90);T(g,head[i],x+13,11,mut,14);string number=i==1||i==2?TempNum(data[i]):i==3?FlowNum(data[i]):HeatNum(data[i]);T(g,number,x+10,35,i==1?Temp(sup):i==2?Temp(ret):fg,number.Length>7?22:28,true);}
+ string[] head={"IT 热负荷  kW","供水  °C","回水  °C","总流量  m³/h","换热量  kW","总压差  kPa"};
+ double[] data={load,sup,ret,total,heat,commonLoss};
+ for(int i=0;i<head.Length;i++){int x=i*143;R(g,panel,x,0,138,90);T(g,head[i],x+9,11,mut,13);string number=i==1||i==2?TempNum(data[i]):i==3?FlowNum(data[i]):i==5?Pressure(data[i]):HeatNum(data[i]);T(g,number,x+10,35,i==1?Temp(sup):i==2?Temp(ret):i==5?mint:fg,number.Length>7?19:25,true);}
  R(g,panel,0,105,854,575);T(g,"二次侧并联回路",18,116,fg,17,true);
  T(g,"←  回水  "+TempNum(ret)+" °C",240,118,Temp(ret));T(g,"供水  "+TempNum(sup)+" °C  →",435,118,Temp(sup));
  bool run=total>0;Color hot=Temp(ret),cool=Temp(sup);
@@ -192,9 +193,10 @@ partial class App:Form{
  Pipe(g,x+w/2,y-24,x+w/2,y,hot,a.flowing);Pipe(g,x+w/2,y+122,x+w/2,y+147,Temp(a.t),a.flowing);
  R(g,i==selected.SelectedIndex?mint:C(0x456078),x,y,w,122);R(g,C(0x162e42),x+2,y+2,w-4,118);
  T(g,"CDU "+(i+1).ToString("00"),x+5,y+6,fg,13,true);
- for(int j=0;j<6;j++)R(g,a.flowing?Temp(ret+(a.t-ret)*j/5):mut,x+9,y+33+j*5,w-18,3);
- T(g,a.flowing?TempNum(a.t)+"°C":"停机",x+5,y+69,a.flowing?Temp(a.t):mut,14,true);
- T(g,a.flowing?FlowNum(a.q):"—",x+5,y+94,fg,14);
+ for(int j=0;j<4;j++)R(g,a.flowing?Temp(ret+(a.t-ret)*j/3):mut,x+8,y+29+j*5,w-16,3);
+ T(g,a.flowing?TempNum(a.t)+"°C":"停机",x+5,y+49,a.flowing?Temp(a.t):mut,14,true);
+ T(g,a.flowing?FlowNum(a.q):"—",x+5,y+72,fg,14);
+ T(g,"Δ "+Pressure(a.Delta(commonLoss)),x+4,y+95,mint,12,true);
  }
  int end=rows==2?570:365;
  R(g,C(0x486078),745,148,91,end-148);R(g,bg,748,151,85,end-154);
@@ -206,7 +208,7 @@ partial class App:Form{
  T(g,"一次侧入口  "+TempNum(room)+" °C       /       二次侧温差  "+((ret-sup)*(us?1.8:1)).ToString("0.0")+(us?" °F":" K"),25,555,mut);}
  R(g,C(0x263e51),20,611,814,1);
  T(g,!run?"无循环流量，热量在系统内累积":ret>=99.99?"已达到 100°C 模型上限":ret>45?"回水超过 45°C": "运行中  "+units.Take(count).Count(a=>a.flowing)+" / "+count+" 台",20,631,!run||ret>45?orange:mint,16,true);
- T(g,"机柜读数为出水温度与流量 (m³/h)",540,632,mut,15);
+ T(g,"机柜读数   °C   /   m³/h   /   ΔP kPa",503,632,mut,15);
  }
  void TrendUI(){
  var p=pages[1];L(p,0,0,280,"  数据点  /  拖入图表或双击").ForeColor=mint;
@@ -309,7 +311,7 @@ partial class App:Form{
  var a=new App();
  if(args.Contains("--test")){a.Test();return;}Application.Run(a);}
  void Test(){
- Show();for(int i=1;i<=16;i++){num.Value=i;Step(.1);if(total<=0||sup>ret||all.Count!=5+Signals(0,units[0].device).Count*i)throw new Exception("model");}
+ Show();for(int i=1;i<=16;i++){num.Value=i;Step(.1);if(total<=0||sup>ret||all.Count!=sys.Length+Signals(0,units[0].device).Count*i)throw new Exception("model");}
  for(int i=0;i<320;i++){slider.Value=i<80?30:i<160?95:i<220?45:85;Step(1);Sample();}selected.SelectedIndex=3;if(!choose.Text.Contains("04"))throw new Exception("unit selection");
  if(hist[S(1)].Count!=300)throw new Exception("history");
  Demo();Pair(4,(PointRef)remote.Items[2]);for(int j=0;j<25;j++){Application.DoEvents();System.Threading.Thread.Sleep(10);}

@@ -26,7 +26,7 @@ partial class App{
  if(!us)return v;
  if(box==cold)return (v-32)/1.8;
  if(box==rating)return v/btu;
- if(box==diam||box==backDia||box==mainS||box==mainR)return v*25.4;
+ if(box==diam||box==mainS)return v*25.4;
  if(box==pump)return v/hp;
  if(box==ua)return v*1.8/btu;
  return v/psi;
@@ -41,12 +41,12 @@ partial class App{
  }
  void SetBranch(Unit a){
  SetInput(diam,a.d,25,400,0,1/25.4);SetInput(pump,a.p,1,100,1,hp);
- SetInput(backDia,a.dr,25,400,0,1/25.4);SetInput(ua,a.u,1,2000,0,btu/1.8);SetInput(filter,a.f,0,500,1,psi);
+ SetInput(ua,a.u,1,2000,0,btu/1.8);SetInput(filter,a.f,0,500,1,psi);
  }
  void Toggle(bool lang){
  if(lang)english=!english;else{
  editing=true;us=!us;
- SetInput(mainS,headerS,50,1600,0,1/25.4);SetInput(mainR,headerR,50,1600,0,1/25.4);
+ SetInput(mainS,headerS,50,1600,0,1/25.4);
  SetInput(cold,inlet,5,45,1,1.8,32);SetInput(rating,full,1,50000,0,btu);
  SetBranch(units[selected.SelectedIndex]);editing=false;}
  writing=true;try{
@@ -54,7 +54,7 @@ partial class App{
  language.Text=english?"中文":"English";scale.Text=us?(english?"US → SI":"英制 → 公制"):(english?"SI → US":"公制 → 英制");
  Text=english?"FlowLab   |   Data center liquid cooling":"FlowLab   |   数据中心液冷仿真";
  }finally{writing=false;}
- UpdateReading();Invalidate(true);
+ UpdateDP();UpdateReading();Invalidate(true);
  }
  Dictionary<Control,string> textMap=new Dictionary<Control,string>();
  void Track(Control c){
@@ -214,12 +214,8 @@ BAC 输入|BAC input
 二次流量|Sec. flow
 过滤器进水压力|Filter inlet pressure
 过滤器回水压力|Filter return pressure
-泵1进水温度|P1 inlet temp
-泵1回水温度|P1 return temp
 泵1进水压力|P1 inlet pressure
 泵1回水压力|P1 return pressure
-泵2进水温度|P2 inlet temp
-泵2回水温度|P2 return temp
 泵2进水压力|P2 inlet pressure
 泵2回水压力|P2 return pressure
 供回水压差|Sec. differential P
@@ -228,10 +224,16 @@ BAC 输入|BAC input
 一次调节阀|Primary valve
 二次隔离阀|Isolation valve
 报警|Alarm
-机组运行|Unit running
+机组运行|Run command
 启停指令|Run command
 运行反馈|Run status
-频率|Frequency
+频率指令|Speed command
+手动频率   /   BACnet 指令优先|Speed fallback / BACnet first
+总供回水压差|Header differential P
+总压差|Header ΔP
+机柜读数|CDU values
+总管管径|Main ID
+支管管径|Branch ID
 功率|Power
 故障|Fault
 开度指令|Command

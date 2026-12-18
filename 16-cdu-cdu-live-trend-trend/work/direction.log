@@ -1,5 +1,17 @@
+Read AV 14
+Read BV 13
 Read BV 9
 Write AV 5 = 0
+Read AV 14
+Read BV 13
+Read BV 9
+Write AV 5 = 0
+Read AV 14
+Read BV 13
+Read BV 9
+Write AV 5 = 28.79439
+Read AV 14
+Read BV 13
 Read BV 9
 Write AV 5 = 59.45298
 Direction test PASS

@@ -10,7 +10,7 @@ partial class App{
  Label exchange;
  Button releaseAll;
  Dictionary<string,PointRef> pending=new Dictionary<string,PointRef>();
- bool Command(string k){return k.EndsWith("启停指令")||k.EndsWith("开度指令 %");}
+ bool Command(string k){return k.EndsWith("机组运行")||k.EndsWith("频率指令 %")||k.EndsWith("启停指令")||k.EndsWith("开度指令 %");}
  bool Compatible(string k,PointRef p){
  return (Command(k)||Bac.Writable(p))&&(!Bac.Binary(p)||BitPoint(k));
  }
@@ -19,14 +19,20 @@ partial class App{
  }
  void ApplyCommands(){
  for(int i=0;i<count;i++){
- Unit a=units[i];
+ Unit a=units[i];double run;
+ a.commands[6]=live.TryGetValue(Prefix(i)+"机组运行",out run)?(double?)run:null;
+ if(selected.SelectedIndex==i&&!editing){editing=true;enabled.AutoCheck=!a.commands[6].HasValue;enabled.ForeColor=enabled.AutoCheck?fg:mint;enabled.Text=enabled.AutoCheck?"运行":"BAC";enabled.Checked=a.Enabled;editing=false;}
  for(int j=0;j<2;j++){
  string p=Prefix(i);double x;
  a.commands[j]=live.TryGetValue(p+"水泵 "+(j+1)+"  启停指令",out x)?(double?)x:null;
+ a.commands[4+j]=live.TryGetValue(p+"水泵 "+(j+1)+"  频率指令 %",out x)?(double?)x:null;
  a.commands[j+2]=live.TryGetValue(p+equipment[10+j]+"  开度指令 %",out x)?(double?)x:null;
  if(page!=3||current!=i||filling)continue;
  filling=true;
- motors[j].Enabled=!a.commands[j].HasValue;
+ master.AutoCheck=!a.commands[6].HasValue;master.ForeColor=master.AutoCheck?fg:mint;master.Checked=a.Enabled;
+ speedBox[j].Enabled=j<a.device[9]&&!a.commands[4+j].HasValue;
+ if(speedBox[j].Value!=(decimal)a.Speed(j))speedBox[j].Value=(decimal)a.Speed(j);
+ motors[j].AutoCheck=!a.commands[j].HasValue;motors[j].ForeColor=motors[j].AutoCheck?fg:mint;
  motors[j].Checked=a.Request(j);
  position[j].Enabled=a.device[10+j]>0&&!a.commands[2+j].HasValue;
  decimal v=(decimal)a.Percent(j);if(position[j].Value!=v)position[j].Value=v;
